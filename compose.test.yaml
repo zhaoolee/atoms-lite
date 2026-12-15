@@ -1,0 +1,27 @@
+# Use a separate Compose project with disposable login and storage.
+services:
+  api:
+    environment:
+      ATOMS_LOGIN_USERNAME: local-tester
+      ATOMS_LOGIN_PASSWORD: test-environment-only
+  web:
+    ports: !reset []
+  tests:
+    network_mode: service:web
+    build:
+      context: .
+      dockerfile: TOOLS/browser.Dockerfile
+    depends_on:
+      web:
+        condition: service_started
+    init: true
+    environment:
+      ATOMS_TEST_URL: http://127.0.0.1:5173
+      ATOMS_TEST_USERNAME: local-tester
+      ATOMS_TEST_PASSWORD: test-environment-only
+    volumes:
+      - ./frontend/tests:/opt/atoms/frontend/tests:ro
+      - ./backend/tests:/opt/atoms/backend/tests:ro
+      - ./TOOLS:/opt/atoms/TOOLS
+      - ./playwright.config.mjs:/opt/atoms/playwright.config.mjs:ro
+    command: ["npx", "playwright", "test"]

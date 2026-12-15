@@ -1,0 +1,24 @@
+.pixel-crab {
+  display: block;
+}
+
+[data-mode='dark'] .pixel-crab {
+  filter: invert(1);
+}
+
+.mascot {
+  position: relative;
+  border-radius: 14px;
+}
+
+.mascot:active:not(:disabled) {
+  transform: none;
+}
+
+.mascot-heart {
+  position: absolute;
+  top: -6px;
+  right: -10px;
+  color: var(--ink);
+  pointer-events: none;
+}

@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!TOOLS
+TOOLS/*
+!TOOLS/checker.mjs
+!builder/
+!frontend/
+frontend/*
+!frontend/package.json
+!frontend/package-lock.json

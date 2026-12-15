@@ -1,0 +1,110 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: atoms
+      POSTGRES_USER: atoms
+      POSTGRES_PASSWORD: ${ATOMS_DB_PASSWORD:-local-dev-only}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atoms -d atoms"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+    networks: [data]
+
+  api:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+      builder:
+        condition: service_started
+      checker:
+        condition: service_started
+    environment:
+      PGHOST: db
+      PGUSER: atoms
+      PGDATABASE: atoms
+      PGPASSWORD: ${ATOMS_DB_PASSWORD:-local-dev-only}
+      ATOMS_LOGIN_USERNAME: ${ATOMS_LOGIN_USERNAME:?Configure a login in .env}
+      ATOMS_LOGIN_PASSWORD: ${ATOMS_LOGIN_PASSWORD:?Configure a password in .env}
+      ATOMS_BASE_URL: ${ATOMS_BASE_URL:-}
+      ATOMS_API_KEY: ${ATOMS_API_KEY:-}
+      ATOMS_MODEL: ${ATOMS_MODEL:-}
+    volumes:
+      - ./backend:/app:ro
+    networks: [default, data, validation, builds]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  builder:
+    restart: on-failure
+    build: &builder
+      context: .
+      dockerfile: builder/Dockerfile
+    depends_on: [registry]
+    networks: [builds, packages]
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777,nosuid,nodev,noexec
+    init: true
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  registry:
+    restart: on-failure
+    build: *builder
+    command: ["node", "registry.mjs"]
+    networks: [packages, outbound]
+    read_only: true
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 48
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  checker:
+    restart: on-failure
+    build:
+      context: .
+      dockerfile: TOOLS/browser.Dockerfile
+    command: ["node", "TOOLS/checker.mjs"]
+    networks: [validation]
+    user: pwuser
+    init: true
+    mem_limit: 768m
+    cpus: 1.5
+    pids_limit: 200
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  web:
+    build: ./frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${ATOMS_PORT:-5173}:5173"
+    volumes:
+      - ./frontend/src:/app/src:ro
+      - ./frontend/index.html:/app/index.html:ro
+    networks: [default]
+
+volumes:
+  data:
+networks:
+  data:
+    internal: true
+  validation:
+    internal: true
+  builds: {internal: true}
+  packages: {internal: true}
+  outbound: {}
