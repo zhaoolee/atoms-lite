@@ -4,6 +4,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import main
+from generator import Generation
 from snapshot import BuildError, apply_changes
 from vite import dependencies_for
 
@@ -53,9 +54,9 @@ class ViteIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async def submit(delta, base, expected, failure=None):
             nonlocal pid
 
-            async def generate(prompt, previous, stack):
+            async def generate(prompt, previous, stack, *, progress, retry_format):
                 self.assertEqual(stack, "react")
-                return apply_changes(json.dumps({"files": delta}), previous), None
+                return Generation(apply_changes(json.dumps({"files": delta}), previous))
 
             if pid:
                 pending = (await main.details(pid))["draft_id"]

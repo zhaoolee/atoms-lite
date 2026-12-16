@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef } from 'react'
 import { createLandscape } from './landscape'
 
-export default function Scene({ dark, lit }) {
+export default function Scene({ dark, lit, glow }) {
   const canvas = useRef(null)
   const controls = useRef(null)
 
@@ -16,25 +16,34 @@ export default function Scene({ dark, lit }) {
     let time = 0
     let x = 0,
       y = 0
-    let night = Number(dark)
-    const target = { dark, lit, x: 0, y: 0 }
+    let phase = Number(dark)
+    let halo = 0
+    const target = { dark, lit, glow: Boolean(glow), x: 0, y: 0 }
     function tick(now) {
       if (document.hidden) return
       if (!motion.matches) frame = requestAnimationFrame(tick)
-      if (now - last < 45 && !motion.matches) return
+      const switching = phase !== Number(target.dark)
+      if (now - last < (switching ? 15 : 45) && !motion.matches) return
       const dt = Math.min(0.1, (now - last) / 1000)
       last = now
       if (!motion.matches) time += dt
       const mix = 1 - Math.exp(-dt * 6)
       x += (target.x - x) * mix
       y += (target.y - y) * mix
-      const step = dt / 0.95
-      night += Math.max(-step, Math.min(step, Number(target.dark) - night))
-      if (motion.matches) night = Number(target.dark)
+      // A single reversible playhead keeps a second click on the current arc.
+      const step = dt / 1.9
+      phase = target.dark ? Math.min(1, phase + step) : Math.max(0, phase - step)
+      const glowStep = dt / 0.55
+      halo += Math.max(-glowStep, Math.min(glowStep, Number(target.glow) - halo))
+      if (motion.matches) {
+        phase = Number(target.dark)
+        halo = Number(target.glow)
+      }
       draw({
         time,
-        night,
+        phase,
         lit: target.lit,
+        glow: halo,
         px: motion.matches ? 0 : x,
         py: motion.matches ? 0 : y,
         entrance: motion.matches ? 1 : Math.min(1, time / 1.1),
@@ -46,7 +55,8 @@ export default function Scene({ dark, lit }) {
       tick(performance.now())
     }
     controls.current = (next) => {
-      if (target.dark === next.dark && target.lit === next.lit) return
+      if (target.dark === next.dark && target.lit === next.lit && target.glow === next.glow)
+        return
       Object.assign(target, next)
       if (motion.matches) restart()
     }
@@ -76,6 +86,6 @@ export default function Scene({ dark, lit }) {
     }
   }, [])
 
-  useLayoutEffect(() => controls.current({ dark, lit }), [dark, lit])
+  useLayoutEffect(() => controls.current({ dark, lit, glow: Boolean(glow) }), [dark, lit, glow])
   return <canvas ref={canvas} aria-hidden="true" className="scene" />
 }

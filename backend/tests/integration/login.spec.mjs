@@ -22,7 +22,9 @@ test('L02 错误密码和未知用户得到同一拒绝信息，不能读取项�
 test('L03 会话可读取项目，L04 退出使原会话在服务端失效',
   async ({ request, baseURL, playwright }) => {
     await loginApi(request, baseURL);
-    expect((await request.get(list, noRedirect)).status()).toBe(200);
+    const projects = await request.get(list, noRedirect);
+    expect(projects.status()).toBe(200);
+    expect((await projects.json()).username === credentials(baseURL).username).toBe(true);
     const state = await request.storageState();
     const session = state.cookies.find(cookie => cookie.name === 'atoms_session');
     expect(Boolean(session?.value && session.httpOnly)).toBe(true);
@@ -43,6 +45,7 @@ test('L03 会话可读取项目，L04 退出使原会话在服务端失效',
 
 test('L05 未登录不得读取项目、订阅事件、预览或启动生成', async ({ request }) => {
   const project = list + '/' + randomUUID();
+  expect((await request.delete(project, noRedirect)).status()).toBe(401);
   for (const path of [list, project, project + '/events', project + '/files', project + '/versions/1/export', project + '/tasks/' + randomUUID() + '/diff']) {
     const response = await request.get(path, { ...noRedirect, timeout: 5000 });
     expect(response.status(), path).toBe(401);

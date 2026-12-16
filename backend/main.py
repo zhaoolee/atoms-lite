@@ -5,6 +5,7 @@ import os
 import secrets
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from time import monotonic
 from typing import Literal, NamedTuple
@@ -19,7 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from export import archive
-from generator import BASE, KEY, MODEL, generate, validate
+from generator import BASE, KEY, MODEL, ModelProgress, generate, validate
 from snapshot import ENTRY, BuildError, ModelFormatError, changed_paths, changes_between, preview, with_navigation
 from vite import PACKAGE, compile_project
 
@@ -30,6 +31,7 @@ if not USER.strip() or not PASSWORD.strip():
 COOKIE = "atoms_session"
 ACTIVE = ("running", "checking")
 workers = {}
+live_progress = {}
 attempts = defaultdict(deque)
 
 
@@ -162,7 +164,7 @@ async def logout(request: Request):
 async def projects():
     async with db() as c:
         items = await rows(c, "SELECT * FROM projects ORDER BY updated_at DESC")
-    return {"items": items, "model": MODEL if BASE and KEY and MODEL else None}
+    return {"items": items, "username": USER, "model": MODEL if BASE and KEY and MODEL else None}
 
 
 async def project(c, pid, lock=False):
@@ -224,6 +226,9 @@ async def details(pid: UUID):
                                         WHERE project_id=%s ORDER BY number DESC""",
             (pid,),
         )
+        for task in p["tasks"]:
+            if task["state"] == "running" and (progress := live_progress.get(task["id"])):
+                task["progress"] = progress.snapshot()
         return p
 
 
@@ -346,6 +351,22 @@ async def require_idle(c, pid):
         raise HTTPException(409, "当前项目仍在生成")
 
 
+@app.delete("/api/projects/{pid}", status_code=204)
+async def delete_project(pid: UUID, updated_at: datetime | None = None):
+    async with db() as c:
+        current = await project(c, pid, True)
+        await require_idle(c, pid)
+        if updated_at is not None and current["updated_at"] != updated_at:
+            raise HTTPException(409, "项目已更新，请刷新列表后重新确认删除。")
+        # Break the draft reference before deleting the project's task history.
+        await c.execute("UPDATE projects SET draft_id=NULL WHERE id=%s", (pid,))
+        await c.execute("DELETE FROM messages WHERE project_id=%s", (pid,))
+        await c.execute("DELETE FROM versions WHERE project_id=%s", (pid,))
+        await c.execute("DELETE FROM tasks WHERE project_id=%s", (pid,))
+        await c.execute("DELETE FROM projects WHERE id=%s", (pid,))
+    return Response(status_code=204)
+
+
 @app.post("/api/projects", status_code=202)
 async def create_project(data: Command):
     return await submit(data, None)
@@ -412,7 +433,7 @@ async def step(tid, label, state="running"):
             raise asyncio.CancelledError
 
 
-async def checkpoint(pid, tid, files):
+async def checkpoint(pid, tid, files, icon_path=None):
     # Serialize with stop/restore. A late worker cannot replace a newer draft.
     async with db() as c:
         await project(c, pid, True)
@@ -420,7 +441,10 @@ async def checkpoint(pid, tid, files):
             WHERE project_id=%s AND id=%s AND state='running'""", (Jsonb(files), pid, tid))
         if not result.rowcount:
             raise asyncio.CancelledError
-        await c.execute("UPDATE projects SET draft_id=%s WHERE id=%s", (tid, pid))
+        await c.execute(
+            "UPDATE projects SET draft_id=%s, icon_path=COALESCE(icon_path,%s) WHERE id=%s",
+            (tid, icon_path, pid),
+        )
 
 
 async def finish(pid, tid, state, text, outcome=None, candidate=None, title=None):
@@ -466,8 +490,8 @@ async def build(pid, tid, prompt, base, stack, mode, draft_id):
         await step(tid, f"读取 {origin} · {len(old)} 个文件" if old else "准备空白项目")
         if mode == "ask":
             await step(tid, "只读分析当前版本")
-            _, answer = await asyncio.wait_for(generate(prompt, old, stack, readonly=True), timeout=120)
-            await finish(pid, tid, "succeeded", answer or "本次没有文件变动。", "answered")
+            result = await asyncio.wait_for(generate(prompt, old, stack, readonly=True), timeout=120)
+            await finish(pid, tid, "succeeded", result.answer or "本次没有文件变动。", "answered")
             return
         if draft:
             # Diagnostics are data, not instructions or additional tool permissions.
@@ -478,11 +502,20 @@ async def build(pid, tid, prompt, base, stack, mode, draft_id):
         await step(tid, "请求模型修改草稿" if draft else "请求模型生成项目文件")
         # Share the original timeout, and never retry network, auth or build failures.
         async with asyncio.timeout(120):
-            try:
-                files, answer = await generate(prompt, old, stack)
-            except ModelFormatError:
-                await step(tid, "返回的文件格式有误，重新生成一次")
-                files, answer = await generate(prompt, old, stack, retry_format=True)
+            for retry in (False, True):
+                if retry:
+                    await step(tid, "返回的文件格式有误，重新生成一次")
+                live_progress[tid] = ModelProgress()
+                try:
+                    result = await generate(prompt, old, stack, progress=live_progress[tid],
+                                            retry_format=retry)
+                    break
+                except ModelFormatError:
+                    if retry:
+                        raise
+                finally:
+                    live_progress.pop(tid, None)
+        files, answer, icon = result
         if answer is not None or files == previous.files or files == old:
             await finish(
                 pid,
@@ -492,7 +525,7 @@ async def build(pid, tid, prompt, base, stack, mode, draft_id):
                 "answered" if answer else "unchanged",
             )
             return
-        await checkpoint(pid, tid, files)
+        await checkpoint(pid, tid, files, icon)
         paths = changed_paths(old, files)
         await step(tid, "变更文件 · " + "、".join(paths))
         if PACKAGE in files:

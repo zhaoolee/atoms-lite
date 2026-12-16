@@ -4,6 +4,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import main
+from generator import Generation
 from snapshot import BuildError, apply_changes, changes_between, preview
 
 INDEX = """<!doctype html><html><head><title>样例</title>
@@ -85,8 +86,8 @@ class VersionTests(unittest.IsolatedAsyncioTestCase):
 
         async def submit(delta, base, expected, state="succeeded"):
             nonlocal pid
-            async def generate(prompt, previous, stack):
-                return update(delta, previous), None
+            async def generate(prompt, previous, stack, *, progress, retry_format):
+                return Generation(update(delta, previous))
 
             if pid:
                 pending = (await main.details(pid))["draft_id"]

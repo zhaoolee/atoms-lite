@@ -33,6 +33,7 @@ ALTER TABLE versions ADD COLUMN IF NOT EXISTS assets jsonb NOT NULL DEFAULT '{}'
 ALTER TABLE versions ADD COLUMN IF NOT EXISTS built_html text;
 ALTER TABLE versions ADD COLUMN IF NOT EXISTS npm_lock jsonb;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS stack text NOT NULL DEFAULT 'static';
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS icon_path text;
 
 -- A checkpoint can survive a stop, a failed check or an API restart.
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS draft_files jsonb;

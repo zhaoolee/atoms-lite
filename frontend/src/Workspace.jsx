@@ -20,8 +20,108 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './api'
-import { Bot } from './Bot'
+import { Brand, GrokIcon } from './Mascot'
 import ProjectFiles from './ProjectFiles'
+import Select from './Select'
+
+const previewSteps = {
+  '请求模型生成项目文件': '正在生成项目文件',
+  '请求模型修改草稿': '正在修改草稿',
+  '返回的文件格式有误，重新生成一次': '文件格式有误，正在重新生成',
+  '安装 npm 依赖并用 Vite 构建模块': '正在安装依赖并构建项目',
+  'Vite 构建成功 · 在浏览器中检查首页': '构建完成，正在检查首页',
+  '检查入口和资源并加载首页': '正在检查资源并加载首页',
+  '首页加载成功': '正在保存版本',
+}
+
+function outputLabel(progress) {
+  const path = progress?.paths?.at(-1)
+  if (path === 'index.html') return '正在编写页面结构'
+  if (path === 'package.json') return '正在配置项目依赖'
+  if (path?.endsWith('.css')) return '正在编写页面样式'
+  if (/\.[jt]sx$/.test(path)) return '正在编写页面组件'
+  if (/\.[jt]s$/.test(path)) return '正在编写交互逻辑'
+  return {
+    waiting: '等待模型响应',
+    connected: '模型已连接，等待输出',
+    analyzing: '模型正在分析需求',
+    buffered: '等待模型返回完整文件',
+    receiving: '正在接收模型输出',
+  }[progress?.phase]
+}
+
+function OutputStats({ progress }) {
+  if (!progress) return null
+  const count = progress.characters
+  return (
+    <span className="output-stats">
+      {progress.phase === 'analyzing' && progress.chunks > 0 && (
+        <span>已收到 {progress.chunks.toLocaleString('zh-CN')} 个响应片段</span>
+      )}
+      {count > 0 && <span>已接收 {count.toLocaleString('zh-CN')} 字符</span>}
+      {progress.idle_seconds >= 6 && ['receiving', 'analyzing'].includes(progress.phase) && (
+        <span>{progress.idle_seconds} 秒前更新</span>
+      )}
+    </span>
+  )
+}
+
+function LiveCode({ progress }) {
+  const path = progress.paths.at(-1)
+  return (
+    <div className="live-code" data-testid="live-code">
+      <div className="row">
+        <FileCode aria-hidden="true" />
+        <b title={path}>{path}</b>
+        <span>第 {progress.paths.length} 个文件</span>
+      </div>
+      <code dir="ltr">
+        {progress.tail.map((line, i) => {
+          const number = progress.lines - progress.tail.length + i + 1
+          return (
+            <span className="live-line" key={number}>
+              <span aria-hidden="true">{number}</span>
+              <span><bdi>{line}</bdi></span>
+            </span>
+          )
+        })}
+      </code>
+    </div>
+  )
+}
+
+function PreviewProgress({ task, startedAt, compact }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const seconds = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000))
+  const elapsed = [Math.floor(seconds / 60), seconds % 60]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':')
+  const step = task.steps.at(-1)
+  const label = step?.startsWith('变更文件 · ') ? '正在准备预览' : previewSteps[step] || step
+  const progress = task.state === 'running' ? task.progress : null
+  const path = progress?.paths?.at(-1)
+  return (
+    <div className={compact ? 'generation compact' : 'generation'} data-testid="preview-progress">
+      {compact ? <LoaderCircle className="spin" aria-hidden="true" /> : <GrokIcon />}
+      <strong role="status">
+        {step?.includes('重新生成一次') && progress ? '重新生成 · ' : ''}
+        {outputLabel(progress) || label || '正在准备项目'}
+      </strong>
+      {path && (compact
+        ? <span className="live-path" title={path}>{path}</span>
+        : <LiveCode progress={progress} />)}
+      {!compact && !path && <span className="pixel-wave" aria-hidden="true" />}
+      <div className="progress-meta">
+        <OutputStats progress={progress} />
+        {Number.isFinite(seconds) && <span role="timer">已用时 {elapsed}</span>}
+      </div>
+    </div>
+  )
+}
 
 export default function Workspace({ id, theme, logout }) {
   const path = '/projects/' + id
@@ -43,6 +143,7 @@ export default function Workspace({ id, theme, logout }) {
   const savedDraft = project?.draft_id
   const last = project?.tasks.at(-1)
   const running = ['running', 'checking'].includes(last?.state)
+  const generating = running && last.mode !== 'ask'
   const [chat, setChat] = useState(true)
 
   useEffect(() => {
@@ -90,7 +191,7 @@ export default function Workspace({ id, theme, logout }) {
   }, [current, reload])
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
-  }, [project?.messages.length, last?.steps.length])
+  }, [project?.messages.length, last?.steps.length, last?.progress?.paths?.length])
   async function act(fn) {
     if (busy) return
     setBusy(true)
@@ -239,8 +340,7 @@ export default function Workspace({ id, theme, logout }) {
                     {m.body}
                   </div>
                   <div className="sender">
-                    <Bot size={25} />
-                    Atoms
+                    <Brand />
                   </div>
                   {t?.steps.map((s, i) => (
                     <div data-testid="tool-step" className="step" key={i}>
@@ -254,6 +354,15 @@ export default function Workspace({ id, theme, logout }) {
                       {s}
                     </div>
                   ))}
+                  {generating && t === last && t.state === 'running' && t.progress && (
+                    <div className="output-files" data-testid="output-files">
+                      {t.progress.paths?.map((path) => (
+                        <div className="row" key={path}><FileCode aria-hidden="true" />{path}</div>
+                      ))}
+                      <div>{outputLabel(t.progress)}</div>
+                      <OutputStats progress={t.progress} />
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -286,8 +395,7 @@ export default function Workspace({ id, theme, logout }) {
             />
             <div className="composer-foot">
               <div className="row">
-                <select
-                  className="project-stack"
+                <Select
                   aria-label="对话模式"
                   disabled={busy || running || !current}
                   value={mode}
@@ -295,7 +403,7 @@ export default function Workspace({ id, theme, logout }) {
                 >
                   <option value="edit">修改</option>
                   <option value="ask">只读提问</option>
-                </select>
+                </Select>
                 <span>{running ? '正在处理…' : mode === 'edit' && savedDraft ? '基于草稿' : current ? '基于 V' + current : '新项目'}</span>
               </div>
               {running ? (
@@ -366,6 +474,16 @@ export default function Workspace({ id, theme, logout }) {
             )}
           </nav>
           <div className="stage" hidden={tab !== 'preview'}>
+            {generating && (
+              <PreviewProgress
+                key={last.id}
+                task={last}
+                startedAt={project.messages.findLast(
+                  (m) => m.task_id === last.id && m.role === 'user',
+                )?.created_at}
+                compact={!!version}
+              />
+            )}
             {version ? (
               <iframe
                 key={version.number + '-' + frameKey}
@@ -376,10 +494,10 @@ export default function Workspace({ id, theme, logout }) {
                 srcDoc={version.html}
                 data-testid="project-preview"
               />
-            ) : (
+            ) : !generating && (
               <div className="empty">
-                <Bot size={64} />
-                {running ? '正在生成首个版本…' : '暂无可用预览'}
+                <GrokIcon />
+                {current && !error ? '正在加载预览…' : '暂无可用预览'}
               </div>
             )}
           </div>

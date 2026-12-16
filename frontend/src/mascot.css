@@ -1,9 +1,5 @@
-.pixel-crab {
+.grok-icon {
   display: block;
-}
-
-[data-mode='dark'] .pixel-crab {
-  filter: invert(1);
 }
 
 .mascot {

@@ -327,11 +327,13 @@ function sky(ctx, portrait, dark, compact) {
       }
     }
   }
-  const sun = layer(w, horizon)
   const x = Math.round(w * (portrait ? 0.7 : 0.785))
   const y = compact ? 30 : portrait ? 61 : 81
   const radius = compact ? 12 : portrait ? 16 : 31
-  haze(sun, x, y, radius * 2.9, dark ? '#aec5ff4d' : '#fff7dbc9')
+  // Keep the disc opaque as its surrounding light fades.
+  const half = radius + 1
+  const sun = layer(half * 2, half * 2)
+  sun.translate(half - x, half - y)
   disc(sun, x, y, radius, dark ? '#f2f4ff' : '#fffefa')
   if (dark) {
     const moon = pixels(sun)
@@ -346,7 +348,7 @@ function sky(ctx, portrait, dark, compact) {
       moon(x + radius * dx + 1, y + radius * dy - 1, s, s + 2, '#d1d9ee')
     }
   }
-  return { sky: ctx.canvas, sun: sun.canvas, x }
+  return { sky: ctx.canvas, sun: sun.canvas, x, y, radius }
 }
 
 function cloudBand(width, dark) {
@@ -373,19 +375,20 @@ function cloudBand(width, dark) {
   return clouds.canvas
 }
 
-function wildlife(ctx, t, dark, portrait) {
+function wildlife(ctx, t, night, portrait) {
   const width = ctx.canvas.width
   const dot = pixels(ctx)
-  if (dark) {
+  if (night >= 0.5) {
     const progress = ((t + 1) % 12) / 1.6
     if (progress >= 1) return
     for (let i = 0; i < 25; i++) {
-      ctx.globalAlpha = (1 - i / 25) * Math.sin(progress * Math.PI)
+      ctx.globalAlpha = (2 * night - 1) * (1 - i / 25) * Math.sin(progress * Math.PI)
       dot(width * 0.32 - 65 * progress + i, 20 + 40 * progress - i * 0.6, 1, 1, '#ffffff')
     }
     ctx.globalAlpha = 1
     return
   }
+  ctx.globalAlpha = 1 - 2 * night
   for (const [dx, dy, s] of [
     [0, 0, 2],
     [-24, 8, 1],
@@ -402,9 +405,10 @@ function wildlife(ctx, t, dark, portrait) {
       dot(x + side * s * 2.5 - s * 0.5, y - 1 - lift, s, 1, '#383e45')
     }
   }
+  ctx.globalAlpha = 1
 }
 
-function lake(ctx, reflection, t, lightX, night) {
+function lake(ctx, reflection, t, lightX, lightStrength, night) {
   const w = ctx.canvas.width
   const rng = randomSequence(139)
   const dot = pixels(ctx)
@@ -438,7 +442,7 @@ function lake(ctx, reflection, t, lightX, night) {
       )
     }
     if (rng() > 0.22) {
-      ctx.globalAlpha = 0.48 + 0.36 * Math.sin(d * 1.74 + t * 2)
+      ctx.globalAlpha = lightStrength * (0.48 + 0.36 * Math.sin(d * 1.74 + t * 2))
       dot(
         lightX + (rng() - 0.5) * (d * 0.46 + 10) + Math.sin(d + t) * 4,
         y,
@@ -475,7 +479,8 @@ export function createLandscape(canvas) {
     return views[index]
   }
 
-  return ({ time, night, lit, px, py, entrance }) => {
+  return ({ time, phase, lit, px, py, entrance, glow = 0 }) => {
+    const night = phase * phase * (3 - 2 * phase)
     const day = night < 1 && view(false)
     const dusk = night > 0 && view(true)
     const put = (img, x = 0, y = 0) => ctx.drawImage(img, Math.round(x) - pad, Math.round(y))
@@ -489,14 +494,35 @@ export function createLandscape(canvas) {
     }
 
     mix('sky')
-    if (day) put(day.sun, 0, Math.pow(night, 2) * 180)
-    if (dusk) put(dusk.sun, 0, Math.pow(1 - night, 2) * 180)
+    // Each half travels between the resting position and a point behind the
+    // ridge. Only switch sprites when the disc and its glow are both hidden.
+    const moon = phase >= 0.5
+    const body = moon ? dusk : day
+    const travel = 2 * (moon ? 1 - phase : phase)
+    const arc = 1 - Math.cos(travel * Math.PI / 2)
+    const offset = Math.min(w * 0.09, body.radius * 2) * Math.sin(arc * Math.PI / 2)
+    const lightX = body.x - pad + Math.round(moon ? -offset : offset)
+    const lightY = body.y + Math.round(arc * (212 - body.y))
+    const strength = 1 - arc * arc
+    if (phase > 0 && phase < 1) {
+      ctx.globalAlpha = (4 * night * (1 - night)) ** 2
+      haze(ctx, body.x - pad, 162, 166, '#ffb978a3')
+      ctx.globalAlpha = 1
+    }
+    if (glow > 0) {
+      ctx.globalAlpha = glow * strength
+      haze(ctx, lightX, lightY, body.radius * 3.8, moon ? '#c6d9ff75' : '#ffbd52cc')
+    }
+    ctx.globalAlpha = strength
+    haze(ctx, lightX, lightY, body.radius * 2.9, moon ? '#aec5ff4d' : '#fff7dbc9')
+    ctx.globalAlpha = 1
+    ctx.drawImage(body.sun, lightX - body.sun.width / 2, lightY - body.sun.height / 2)
     mix('clouds', Math.sin(time * 0.07) * 11)
-    wildlife(ctx, time, night > 0.5, portrait)
+    wildlife(ctx, time, night, portrait)
     const rise = (delay) => Math.pow(Math.max(0, 1 - entrance * 1.45 + delay), 3)
     mix('far', px * 2, Math.max(0, py) + rise(0) * 18)
     mix('forest', px * 4, Math.max(0, py * 2) + rise(0.12) * 24)
-    lake(ctx, reflection, time, (day || dusk).x - pad, night)
+    lake(ctx, reflection, time, lightX, strength, night)
     const offsetX = Math.round(px * 6)
     const offsetY = Math.round(py * 2 + rise(0.22) * 16)
     mix('shore', offsetX, offsetY)

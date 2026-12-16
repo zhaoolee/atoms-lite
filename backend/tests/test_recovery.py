@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 import main
 from fastapi import HTTPException
+from generator import Generation
 
 PAGE = '<html><title>样例</title><body><h1>信箱</h1><script src="app.js"></script></body></html>'
 GOOD = {"index.html": PAGE, "app.js": "document.title='信箱'"}
@@ -25,7 +26,7 @@ class RecoveryTests(IsolatedAsyncioTestCase):
 
     async def submit(self, result, **options):
         cmd = await self.command(**options)
-        with patch.object(main, "generate", return_value=(result, None)):
+        with patch.object(main, "generate", return_value=Generation(result)):
             task = await main.submit(cmd, self.pid)
             self.pid = task["project_id"]
             await main.workers[task["task_id"]]
@@ -45,7 +46,7 @@ class RecoveryTests(IsolatedAsyncioTestCase):
     async def test_format_retry_is_bounded_and_visible(self):
         malformed = main.ModelFormatError("invalid")
         for replies, expected, calls in (
-            ([malformed, (GOOD, None)], 1, 2),
+            ([malformed, Generation(GOOD)], 1, 2),
             ([malformed, malformed], None, 2),
             ([main.BuildError("connection")], None, 1),
         ):
@@ -72,7 +73,7 @@ class RecoveryTests(IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as missing:
             await main.task_diff(uuid4(), tid)
         self.assertEqual(missing.exception.status_code, 404)
-        with patch.object(main, "generate", return_value=(BROKEN, "只读回复")) as ask:
+        with patch.object(main, "generate", return_value=Generation(BROKEN, "只读回复")) as ask:
             request = await main.submit(await self.command(mode="ask"), self.pid)
             await main.workers[request["task_id"]]
             self.assertEqual(ask.await_args.args[1], GOOD)
@@ -80,7 +81,7 @@ class RecoveryTests(IsolatedAsyncioTestCase):
         self.assertEqual((await main.details(self.pid))["draft_id"], tid)
         fixed = {**BROKEN, "app.js": GOOD["app.js"]}
         cmd = await self.command(draft_id=tid)
-        with patch.object(main, "generate", return_value=(fixed, None)) as repair:
+        with patch.object(main, "generate", return_value=Generation(fixed)) as repair:
             request = await main.submit(cmd, self.pid)
             self.assertEqual(await main.submit(cmd, self.pid), request)
             await main.workers[request["task_id"]]
@@ -109,7 +110,7 @@ class RecoveryTests(IsolatedAsyncioTestCase):
             checking.set()
             await asyncio.Event().wait()
 
-        with patch.object(main, "generate", return_value=(GOOD, None)), patch.object(
+        with patch.object(main, "generate", return_value=Generation(GOOD)), patch.object(
             main, "validate", wait_for_check
         ):
             result = await main.submit(await self.command(), None)
@@ -140,3 +141,23 @@ class RecoveryTests(IsolatedAsyncioTestCase):
         await main.restore(self.pid, 1, main.Restore(current_no=2, draft_id=tid))
         p = await main.details(self.pid)
         self.assertEqual((p["current_no"], p["draft_id"]), (1, None))
+
+    async def test_delete_confirmed_project_with_versions_and_repaired_draft(self):
+        await self.submit(GOOD)
+        stale = (await main.details(self.pid))["updated_at"]
+        await self.submit({**GOOD, "app.js": "document.title='二'"})
+        draft = await self.submit(BROKEN)
+        await self.submit({**BROKEN, "app.js": "throw Error('again')"}, draft_id=draft)
+        with self.assertRaises(HTTPException) as conflict:
+            await main.delete_project(self.pid, stale)
+        self.assertEqual(conflict.exception.status_code, 409)
+        project = await main.details(self.pid)
+        self.assertEqual(len(project["versions"]), 2)
+        self.assertIsNotNone(project["draft_id"])
+        self.assertEqual((await main.delete_project(self.pid, project["updated_at"])).status_code, 204)
+        with self.assertRaises(HTTPException) as missing:
+            await main.details(self.pid)
+        self.assertEqual(missing.exception.status_code, 404)
+        async with main.db() as conn:
+            for table in ("versions", "tasks", "messages"):
+                self.assertIsNone(await main.one(conn, f"SELECT 1 FROM {table} WHERE project_id=%s", (self.pid,)))

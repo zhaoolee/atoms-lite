@@ -35,6 +35,20 @@ def unique_keys(pairs):
 
 
 def apply_changes(result: str, previous: dict[str, str]) -> dict[str, str]:
+    return parse_generation(result, previous)[0]
+
+
+def valid_path(path):
+    return (
+        len(path) <= 160 and (path == ENTRY or ASSET.fullmatch(path))
+        and "node_modules" not in path.split("/")
+        and (path == "package.json" or not re.search(
+            r"(^|/)(package(-lock)?\.json|[tj]sconfig\.json|[^/]+\.config\.[^/]+)$", path, re.I
+        ))
+    )
+
+
+def parse_generation(result: str, previous: dict[str, str]):
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", result, re.I | re.S)
     try:
         payload = json.loads(fenced[1] if fenced else result, object_pairs_hook=unique_keys)
@@ -45,13 +59,7 @@ def apply_changes(result: str, previous: dict[str, str]) -> dict[str, str]:
 
     files = previous.copy()
     for path, content in payload["files"].items():
-        if (
-            len(path) > 160 or (path != ENTRY and not ASSET.fullmatch(path))
-            or "node_modules" in path.split("/")
-            or (path != "package.json" and re.search(
-                r"(^|/)(package(-lock)?\.json|[tj]sconfig\.json|[^/]+\.config\.[^/]+)$", path, re.I
-            ))
-        ):
+        if not valid_path(path):
             raise BuildError("文件路径无效，请使用项目内相对路径，不要写入配置文件或依赖目录。")
         if content is None:
             files.pop(path, None)
@@ -75,7 +83,7 @@ def apply_changes(result: str, previous: dict[str, str]) -> dict[str, str]:
         r"</html\s*>$", html, re.I
     ):
         raise BuildError("项目缺少完整的 index.html。")
-    return files
+    return files, payload.get("icon_path")
 
 
 class Resources(HTMLParser):

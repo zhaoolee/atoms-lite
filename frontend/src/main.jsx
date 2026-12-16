@@ -2,58 +2,42 @@ import React, { useState, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowRight,
+  ArrowUpRight,
   ArrowUp,
-  ChevronRight,
+  Github,
+  PanelLeftOpen,
+  PanelLeftClose,
   Eye,
   EyeOff,
-  LayoutGrid,
   LoaderCircle,
   LockKeyhole,
   LogOut,
   Moon,
   Plus,
+  Settings as SettingsIcon,
   Sun,
+  Trash2,
   UserRound,
   ListTodo,
   SquarePlus,
+  X,
   BookOpen,
   Clock3,
 } from 'lucide-react'
-import { Mascot, PixelCrab } from './Mascot'
+import { Brand, GrokIcon, Mascot } from './Mascot'
 import Scene from './Scene'
+import Select from './Select'
 import Workspace from './Workspace'
 import { api } from './api'
 import './style.css'
 import './login.css'
-
-function Brand() {
-  return (
-    <div className="brand">
-      <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
-        {[0, 60, 120].map((r) => (
-          <ellipse
-            key={r}
-            cx="18"
-            cy="18"
-            rx="16"
-            ry="6.7"
-            stroke="currentColor"
-            strokeWidth="2.1"
-            transform={'rotate(' + r + ' 18 18)'}
-          />
-        ))}
-        <circle cx="18" cy="18" r="2.6" fill="currentColor" />
-      </svg>
-      Atoms<span>Lite</span>
-    </div>
-  )
-}
 
 function Login({ enter, theme, dark }) {
   const [visible, reveal] = useState(false)
   const [error, fail] = useState('')
   const [pending, setPending] = useState(false)
   const [lit, setLit] = useState(false)
+  const [glow, setGlow] = useState(false)
   const [leaving, setLeaving] = useState(false)
 
   async function submit(e) {
@@ -77,15 +61,14 @@ function Login({ enter, theme, dark }) {
   }
   return (
     <main className="login" data-leaving={leaving}>
-      <Scene dark={dark} lit={lit} />
+      <Scene dark={dark} lit={lit} glow={glow} />
       <header>
         <Brand />
         {theme}
       </header>
       <form className="login-form" onSubmit={submit} aria-busy={pending}>
-        <PixelCrab />
+        <GrokIcon size={40} />
         <h1>从一个想法开始</h1>
-        <p>登录 Atoms Lite，继续你的创作。</p>
         <div className="login-fields">
           <label htmlFor="username">用户名</label>
           <div className="input">
@@ -93,7 +76,7 @@ function Login({ enter, theme, dark }) {
             <input
               name="username"
               autoCapitalize="none"
-              onChange={(e) => setLit(Boolean(e.target.value.trim()))}
+              onChange={(e) => setGlow(Boolean(e.target.value.trim()))}
               id="username"
               autoComplete="username"
               placeholder="请输入用户名"
@@ -108,6 +91,7 @@ function Login({ enter, theme, dark }) {
               id="password"
               type={visible ? 'text' : 'password'}
               autoComplete="current-password"
+              onChange={(e) => setLit(Boolean(e.target.value))}
               placeholder="请输入密码"
               required
             />
@@ -147,11 +131,182 @@ const examples = [
   [Clock3, '专注时钟', '设计一个像素风的专注时钟，能设置时间、开始、暂停和重置倒计时。'],
 ]
 
-function Home({ projects, open, theme, logout }) {
+const narrowHome = window.matchMedia('(max-width: 760px)')
+
+function ProjectIcon({ path }) {
+  return path ? (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d={path} fillRule="evenodd" />
+    </svg>
+  ) : <GrokIcon size={24} />
+}
+
+const author = 'zhaoolee'
+const authorUrl = 'https://github.com/' + author
+const sourceUrl = authorUrl + '/atoms-lite'
+
+function SidebarFooter({ username, onSettings }) {
+  return (
+    <footer className="sidebar-footer">
+      <a className="source-card" href={sourceUrl} target="_blank" rel="noopener noreferrer">
+        <Github aria-hidden="true" />
+        <span>
+          <strong>在 GitHub 上查看源码</strong>
+          <small>{author}/atoms-lite</small>
+        </span>
+        <ArrowUpRight aria-hidden="true" />
+      </a>
+      <button type="button" className="sidebar-account" aria-label="设置"
+        aria-haspopup="dialog" title="设置" onClick={onSettings}>
+        <svg className="account-avatar" viewBox="0 0 24 24" aria-hidden="true" shapeRendering="crispEdges">
+          <path fill="var(--border)" d="M0 0H24V24H0Z" />
+          <path fill="var(--surface)" d="M14 4H18V5H19V9H18V10H14V9H13V5H14Z" />
+          <path fill="var(--muted)" d="M0 13H3V11H5V9H7V7H9V9H11V11H13V13H15V16H0Z" />
+          <path fill="var(--ink)" d="M0 12H3V14H6V16H10V15H13V13H16V12H19V10H22V9H24V24H0Z" />
+          <path fill="var(--surface)" d="M7 17H17V18H7ZM11 19H15V20H11ZM9 21H12V22H9Z" />
+        </svg>
+        <span className="account-name" title={username}>{username}</span>
+        <SettingsIcon aria-hidden="true" />
+      </button>
+    </footer>
+  )
+}
+
+function DeleteProject({ project, onDeleted, onClose }) {
+  const dialog = useRef(null)
+  const [pending, setPending] = useState(false)
+  const [error, fail] = useState('')
+  useEffect(() => {
+    dialog.current.showModal()
+  }, [])
+
+  async function remove() {
+    if (pending) return
+    setPending(true)
+    fail('')
+    try {
+      const query = new URLSearchParams({ updated_at: project.updated_at })
+      await api('/projects/' + project.id + '?' + query, undefined, 'DELETE')
+      dialog.current.close()
+      onDeleted(project.id)
+    } catch (err) {
+      fail(err.message === '当前项目仍在生成' ? '请先打开项目停止生成，或等待任务结束后再删除。' : err.message)
+      setPending(false)
+    }
+  }
+
+  return (
+    <dialog className="home-dialog delete-project" ref={dialog} aria-labelledby="delete-title"
+      aria-describedby="delete-impact" onClose={onClose}
+      onCancel={(event) => { if (pending) event.preventDefault() }}>
+      <h2 id="delete-title">删除「{project.name}」？</h2>
+      <p id="delete-impact">项目的对话、草稿和所有历史版本都将永久删除，无法恢复。</p>
+      {error && <div role="alert">{error}</div>}
+      <div className="row">
+        <button className="ghost" disabled={pending} onClick={() => dialog.current.close()}>取消</button>
+        <button className="confirm-delete" disabled={pending} onClick={remove}>
+          {pending ? '正在删除…' : '删除项目'}
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
+function Settings({ onClose }) {
+  const dialog = useRef(null)
+  useEffect(() => {
+    dialog.current.showModal()
+  }, [])
+  return (
+    <dialog className="home-dialog settings-dialog" ref={dialog} aria-label="设置" onClose={onClose}>
+      <div className="settings-head">
+        <h2>设置</h2>
+        <button className="icon" aria-label="关闭设置" title="关闭设置"
+          onClick={() => dialog.current.close()}>
+          <X />
+        </button>
+      </div>
+      <dl className="settings-info">
+        <div>
+          <dt>作者</dt>
+          <dd>
+            <a href={authorUrl} target="_blank" rel="noopener noreferrer">{author}<ArrowUpRight /></a>
+          </dd>
+        </div>
+        <div>
+          <dt>开源地址</dt>
+          <dd>
+            <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{sourceUrl}<ArrowUpRight /></a>
+          </dd>
+        </div>
+      </dl>
+    </dialog>
+  )
+}
+
+function greetingAt(date = new Date()) {
+  const hour = date.getHours()
+  if (hour >= 5 && hour < 12) return '上午好'
+  if (hour >= 12 && hour < 17) return '下午好'
+  if (hour >= 17 && hour < 19) return '傍晚好'
+  if (hour >= 19 && hour < 23) return '晚上好'
+  return '深夜里'
+}
+
+function Greeting() {
+  const [greeting, setGreeting] = useState(() => greetingAt())
+  useEffect(() => {
+    let timer
+    const sync = () => {
+      const now = new Date()
+      setGreeting(greetingAt(now))
+      clearTimeout(timer)
+      const next = new Date(now)
+      next.setHours(now.getHours() + 1, 0, 0, 0)
+      timer = setTimeout(sync, next - now)
+    }
+    const calibrate = () => {
+      if (!document.hidden) sync()
+    }
+    sync()
+    document.addEventListener('visibilitychange', calibrate)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', calibrate)
+    }
+  }, [])
+  const sentence = greeting + '，你的创意从这里开始'
+  return (
+    <h1>
+      {[...sentence].map((char, i) => (
+        <span
+          key={i}
+          className={i <= greeting.length ? 'greeting-char greeting-accent' : 'greeting-char'}
+          style={{ '--i': i }}
+        >
+          {char}
+        </span>
+      ))}
+    </h1>
+  )
+}
+
+function Home({ projects, open, theme, logout, onDeleted }) {
   const [text, setText] = useState('')
   const [stack, setStack] = useState('react')
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState('')
+  const [mobile, setMobile] = useState(narrowHome.matches)
+  const [collapsed, setCollapsed] = useState(false)
+  const [deleting, setDeleting] = useState(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const sidebar = useRef(null)
+  const Sidebar = mobile ? 'dialog' : 'aside'
+  useEffect(() => {
+    const resize = () => setMobile(narrowHome.matches)
+    narrowHome.addEventListener('change', resize)
+    return () => narrowHome.removeEventListener('change', resize)
+  }, [])
   const input = useRef(null),
     pending = useRef(null)
   async function send() {
@@ -170,26 +325,86 @@ function Home({ projects, open, theme, logout }) {
   }
   return (
     <main className="home">
-      <header>
-        <Brand />
-        <div className="row">
+      <Sidebar
+        ref={sidebar}
+        className="project-sidebar"
+        aria-label="项目导航"
+        hidden={!mobile && collapsed}
+        onClick={(e) => {
+          if (mobile && e.target === e.currentTarget) sidebar.current.close()
+        }}
+      >
+        <div className="sidebar-body">
+          <header>
+            <Brand />
+            <button className="icon" aria-label={mobile ? '关闭项目导航' : '收起项目导航'}
+              onClick={() => mobile ? sidebar.current.close() : setCollapsed(true)}>
+              {mobile ? <X /> : <PanelLeftClose />}
+            </button>
+          </header>
+          <button className="new-project" disabled={busy} onClick={() => {
+            if (mobile) sidebar.current.close()
+            setText('')
+            fail('')
+            input.current.focus()
+          }}>
+            <Plus />新建项目
+          </button>
+          <h2 id="recent-title">最近项目</h2>
+          <nav aria-labelledby="recent-title" className="project-list">
+            {projects.items.length === 0 && <p>暂无项目</p>}
+            {projects.items.map((p) => (
+              <div className="project-row" key={p.id}>
+                <a data-testid="project-link" href={'/projects/' + p.id} title={p.name}>
+                  <ProjectIcon path={p.icon_path} />
+                  <div>
+                    <strong>{p.name}</strong>
+                    <small>
+                      {p.current_no ? 'V' + p.current_no : '尚未生成'} ·{' '}
+                      {new Date(p.updated_at).toLocaleDateString('zh-CN')}
+                    </small>
+                  </div>
+                </a>
+                <button className="icon remove-project" aria-label={'删除项目 ' + p.name}
+                  title="删除项目" disabled={busy} onClick={() => setDeleting(p)}>
+                  <Trash2 />
+                </button>
+              </div>
+            ))}
+          </nav>
+          <SidebarFooter username={projects.username} onSettings={() => setSettingsOpen(true)} />
+        </div>
+      </Sidebar>
+      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
+      {deleting && <DeleteProject project={deleting} onDeleted={onDeleted} onClose={() => setDeleting(null)} />}
+      <header className="home-tools">
+        {(mobile || collapsed) && (
+          <div className="row">
+            <button className="icon" aria-label="打开项目导航"
+              onClick={() => mobile ? sidebar.current.showModal() : setCollapsed(false)}>
+              <PanelLeftOpen />
+            </button>
+            <Brand />
+          </div>
+        )}
+        <div className="row account-tools">
           {theme}
-          <button className="ghost" onClick={logout}>
+          <button className="ghost" aria-label="退出登录" onClick={logout}>
             <LogOut />
-            退出登录
+            <span>退出登录</span>
           </button>
         </div>
       </header>
       <section className="launch">
         <Mascot />
-        <h1>今天，想创造什么？</h1>
+        <Greeting />
         <div className="composer">
           <textarea
             ref={input}
             value={text}
             onChange={(e) => setText(e.target.value)}
             data-testid="project-prompt"
-            placeholder="描述你的想法，生成一个可交互的网页…"
+            placeholder="说出想法，生成一个可交付的产品..."
             aria-label="创建需求"
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -203,8 +418,7 @@ function Home({ projects, open, theme, logout }) {
               <span className={'dot ' + (!projects.model ? 'inactive' : '')} />
               <span>{projects.model || '模型未配置'}</span>
             </span>
-            <select
-              className="project-stack"
+            <Select
               aria-label="项目技术栈"
               value={stack}
               disabled={busy}
@@ -212,7 +426,7 @@ function Home({ projects, open, theme, logout }) {
             >
               <option value="react">React + Vite</option>
               <option value="static">静态 HTML</option>
-            </select>
+            </Select>
             <button
               className="send"
               aria-label="创建并生成"
@@ -240,40 +454,6 @@ function Home({ projects, open, theme, logout }) {
           ))}
         </div>
       </section>
-      <section className="recent">
-        <h2>
-          <LayoutGrid />
-          最近项目
-        </h2>
-        <div className="project-grid">
-          {projects.items.map((p) => (
-            <a data-testid="project-link" href={'/projects/' + p.id} key={p.id}>
-              <div className="mini">
-                <PixelCrab compact />
-              </div>
-              <div>
-                <strong>{p.name}</strong>
-                <small>
-                  {p.current_no ? 'V' + p.current_no : '尚未生成'} ·{' '}
-                  {new Date(p.updated_at).toLocaleDateString('zh-CN')}
-                </small>
-              </div>
-              <ChevronRight />
-            </a>
-          ))}
-          <button
-            className="new"
-            onClick={() => {
-              setText('')
-              input.current.focus()
-              window.scrollTo({ top: 0, behavior: 'smooth' })
-            }}
-          >
-            <Plus />
-            新建项目
-          </button>
-        </div>
-      </section>
     </main>
   )
 }
@@ -289,12 +469,13 @@ function App() {
   }, [dark])
   const theme = (
     <button
-      className="icon"
+      className="icon theme-toggle"
       aria-label={dark ? '切换浅色' : '切换深色'}
       title="切换主题"
       onClick={() => setDark(!dark)}
     >
-      {dark ? <Sun /> : <Moon />}
+      <Sun aria-hidden="true" className={dark ? 'visible' : ''} />
+      <Moon aria-hidden="true" className={dark ? '' : 'visible'} />
     </button>
   )
   function clear() {
@@ -350,6 +531,9 @@ function App() {
   return (
     <Home
       projects={projects}
+      onDeleted={(id) => setProjects((list) => ({
+        ...list, items: list.items.filter((item) => item.id !== id),
+      }))}
       theme={theme}
       logout={logout}
       open={(pid) => {

@@ -31,12 +31,8 @@
   pointer-events: none;
   z-index: -1;
   transition:
-    filter 0.45s ease,
     transform 0.5s ease-in,
     opacity 0.4s ease-in;
-}
-.login:has(#password:focus) .scene {
-  filter: brightness(0.78);
 }
 .login header {
   position: absolute;
@@ -70,23 +66,17 @@
     color 0.35s,
     opacity 0.25s;
 }
-.login-form .pixel-crab {
+.login-form .grok-icon {
   margin: 0 auto;
-  width: 68px;
+  width: 40px;
   height: 40px;
 }
 .login-form h1 {
   font-size: 30px;
   letter-spacing: -0.8px;
   line-height: 1.35;
-  margin: 17px 0 7px;
+  margin: 17px 0 24px;
   text-align: center;
-}
-.login-form p {
-  color: var(--secondary);
-  line-height: 1.5;
-  text-align: center;
-  margin-bottom: 28px;
 }
 .login-form label {
   display: block;
@@ -171,17 +161,14 @@
     padding: 26px 24px 28px;
     border-radius: 22px;
   }
-  .login-form .pixel-crab {
-    width: 51px;
+  .login-form .grok-icon {
+    width: 30px;
     height: 30px;
   }
   .login-form h1 {
     font-size: 26px;
     margin-top: 14px;
-  }
-  .login-form p {
-    font-size: 13px;
-    margin-bottom: 22px;
+    margin-bottom: 18px;
   }
   .login input {
     font-size: 16px;
@@ -205,10 +192,8 @@
   }
   .login-form h1 {
     margin-top: 8px;
+    margin-bottom: 10px;
     font-size: 24px;
-  }
-  .login-form p {
-    display: none;
   }
   .login-form label {
     margin-top: 10px;
