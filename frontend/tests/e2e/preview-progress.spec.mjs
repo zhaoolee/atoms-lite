@@ -135,7 +135,7 @@ test('窄屏减少动效时仍可读进度，失败后退出等待', async ({ pa
 test('画中画不可用时给出提示，构建和停止不受影响', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(document, 'pictureInPictureEnabled', { value: false }));
   const { progress } = await openGeneratingProject(page);
-  await page.getByLabel('构建画中画').click();
+  await page.getByLabel('开启画中画').click();
   await expect(page.getByRole('alert')).toContainText('未开放');
   await expect(progress).toBeVisible();
   await page.getByRole('button', { name: '停止' }).click();
@@ -145,8 +145,8 @@ test('画中画不可用时给出提示，构建和停止不受影响', async ({
 test('原生画中画在后台更新视频画面，结束后释放视频轨道', async ({ page, context }) => {
   test.skip(!process.env.ATOMS_TEST_PIP, 'Requires headed Chromium with a display');
   const { task, project } = await openGeneratingProject(page);
-  await page.getByLabel('构建画中画').click();
-  await expect(page.getByLabel('退出构建画中画')).toBeVisible();
+  await page.getByLabel('开启画中画').click();
+  await expect(page.getByLabel('关闭画中画')).toBeVisible();
   const video = page.locator('video');
   const track = await video.evaluateHandle(v => v.srcObject.getVideoTracks()[0]);
   expect(await video.evaluate(v => document.pictureInPictureElement === v &&
@@ -177,8 +177,41 @@ test('原生画中画在后台更新视频画面，结束后释放视频轨道',
   await expect.poll(sample).not.toBe(checking);
   expect(await page.evaluate(() => !document.hasFocus() && !!document.pictureInPictureElement)).toBe(true);
   await page.bringToFront();
-  await page.getByLabel('退出构建画中画').click();
+  await page.getByLabel('关闭画中画').click();
   await expect.poll(() => track.evaluate(t => t.readyState)).toBe('ended');
-  await expect(page.getByLabel('构建画中画', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('开启画中画', { exact: true })).toBeVisible();
   await expect(page.getByTestId('project-preview')).toBeVisible();
+});
+
+test('工作台独立手动开关画中画，关闭小窗不停止生成或自动重开', async ({ page }) => {
+  test.skip(!process.env.ATOMS_TEST_PIP, 'Requires headed Chromium with a display');
+  const calls = [];
+  page.on('request', request => {
+    if (request.url().includes('/api/skill') || request.url().endsWith('/stop')) calls.push(request.url());
+  });
+  const { progress, task } = await openGeneratingProject(page);
+  const open = page.getByRole('button', { name: '开启画中画' });
+  const close = page.getByRole('button', { name: '关闭画中画' });
+  const video = page.locator('video');
+  const expectClosed = async () => {
+    await expect(open).toBeEnabled();
+    await expect(open).toHaveAttribute('aria-pressed', 'false');
+    expect(await video.evaluate(v => !document.pictureInPictureElement && !v.srcObject)).toBe(true);
+  };
+  await expectClosed();
+  await open.click();
+  await expect(close).toHaveAttribute('aria-pressed', 'true');
+  await close.click();
+  await expectClosed();
+  task.steps.push('安装 npm 依赖并用 Vite 构建模块');
+  task.state = 'checking';
+  await expect(progress).toContainText('构建项目');
+  await expectClosed();
+  await open.click();
+  await expect(close).toBeEnabled();
+  // Closing the native window bypasses the page button.
+  await page.evaluate(() => document.exitPictureInPicture());
+  await expectClosed();
+  await expect(progress).toBeVisible();
+  expect(calls).toEqual([]);
 });

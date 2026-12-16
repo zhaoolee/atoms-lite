@@ -75,14 +75,17 @@ export default function BuildPip({ enabled, onChange, ...info }) {
   const [error, setError] = useState('')
   useEffect(() => {
     const video = player.current
+    const opened = () => onChange(true)
     const close = () => {
       release(video)
       surface.current = null
       onChange(false)
     }
+    video.addEventListener('enterpictureinpicture', opened)
     video.addEventListener('leavepictureinpicture', close)
     window.addEventListener('pagehide', close)
     return () => {
+      video.removeEventListener('enterpictureinpicture', opened)
       video.removeEventListener('leavepictureinpicture', close)
       window.removeEventListener('pagehide', close)
       release(video)
@@ -107,6 +110,17 @@ export default function BuildPip({ enabled, onChange, ...info }) {
   async function toggle() {
     const video = player.current
     setError('')
+    if (document.pictureInPictureElement === video) {
+      setPending(true)
+      try {
+        await document.exitPictureInPicture()
+      } catch {
+        setError('请点击画中画小窗上的关闭按钮。')
+      } finally {
+        setPending(false)
+      }
+      return
+    }
     if (!document.pictureInPictureEnabled || !video.requestPictureInPicture ||
         !HTMLCanvasElement.prototype.captureStream) {
       setError('浏览器未开放视频画中画，请使用桌面 Chrome 或 Edge。')
@@ -115,10 +129,6 @@ export default function BuildPip({ enabled, onChange, ...info }) {
     setPending(true)
     let timeout
     try {
-      if (document.pictureInPictureElement === video) {
-        await document.exitPictureInPicture()
-        return
-      }
       const canvas = document.createElement('canvas')
       canvas.width = 720
       canvas.height = 405
@@ -130,7 +140,6 @@ export default function BuildPip({ enabled, onChange, ...info }) {
       })])
       if (!player.current || !video.srcObject) return
       await video.requestPictureInPicture()
-      onChange(true)
     } catch {
       release(video)
       surface.current = null
@@ -142,12 +151,13 @@ export default function BuildPip({ enabled, onChange, ...info }) {
     }
   }
 
-  const title = enabled ? '退出构建画中画' : '构建画中画'
+  const title = enabled ? '关闭画中画' : '开启画中画'
   return (
     <>
-      <button className="ghost build-pip" aria-label={title} aria-pressed={enabled}
-        disabled={pending} title={title} onClick={toggle}>
-        <PictureInPicture2 /><span>{enabled ? '退出画中画' : '构建画中画'}</span>
+      <button type="button" className="ghost build-pip" aria-label={title} aria-pressed={enabled}
+        disabled={pending} title={enabled ? '关闭画中画，任务会继续运行' : '开启画中画，切换标签页后查看构建进度'}
+        onClick={toggle}>
+        {enabled ? <X /> : <PictureInPicture2 />}<span>{title}</span>
       </button>
       <video muted playsInline ref={player} hidden aria-hidden="true" />
       {error && <button className="pip-notice" role="alert" onClick={() => setError('')}>{error}<X /></button>}

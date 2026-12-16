@@ -1301,9 +1301,12 @@ iframe.narrow {
   .home-tools .brand svg { display: none }
 }
 .build-pip {
+  border: 1px solid var(--border);
+  color: var(--ink);
   white-space: nowrap;
 }
 .build-pip[aria-pressed=true] {
+  border-color: var(--ink);
   background: var(--ink);
   color: var(--surface);
 }
@@ -1319,7 +1322,7 @@ iframe.narrow {
   box-shadow: var(--shadow);
   border-radius: 12px;
 }
-@media (max-width: 760px) {
+@media (max-width: 520px) {
   .build-pip span { display: none }
   .build-pip { padding-inline: 8px }
 }
