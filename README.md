@@ -2,6 +2,9 @@
 
 ![](./README.assets/6cce8a9763feb3e64e1d236654ca19f9c25b8396c66fe7ce6babfe5765f94a17.png)
 
+![](./README.assets/a2d638d3d82b5c1fddef997c696433daadd17bb676db4bc63952030cabb6a9f6.gif)
+
+
 ## 延展或衍生能力其一: 构建流程画中画显示
 
 ![](./README.assets/e6cd9136d9bb22e2bcfeb1f7c1db912cd2c6dfafd28af8f5817f1c9164cbe11d.gif)
