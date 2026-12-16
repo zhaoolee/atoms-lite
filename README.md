@@ -6,6 +6,16 @@
 
 在工作台选择「只读提问」可以问当前代码，不产生文件改动。构建或首屏检查失败时，可以查看差异、修复或放弃草稿。成功版本可从预览工具栏或版本历史下载 ZIP，包含源码和可直接打开的离线预览。
 
+## 界面预览
+
+| 登录页（日间） | 登录页互动 |
+| :---: | :---: |
+| ![白天的像素山景与登录表单](DOCS/screenshots/login.png) | ![输入用户名时月亮光晕增强，输入密码时小屋亮灯](DOCS/screenshots/login-interaction.png) |
+| **项目入口** | **实时生成预览** |
+| ![在首页新建项目或从侧栏打开最近的项目](DOCS/screenshots/projects.png) | ![对话修改后预览支持中英文切换的像素专注时钟](DOCS/screenshots/live-preview.png) |
+| **在线查看源码** | **查看代码变更** |
+| ![在文件树中选择文件并查看源码](DOCS/screenshots/source-code.png) | ![对比版本间新增和删除的代码](DOCS/screenshots/code-diff.png) |
+
 ## 本地运行
 
 需要 Docker 和支持 `!reset` 的 Docker Compose v2。首次使用时在仓库根目录执行以下命令，已有 `.env` 会保留。
