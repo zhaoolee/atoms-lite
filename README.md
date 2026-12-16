@@ -2,19 +2,35 @@
 
 在浏览器中描述想做的网页，预览结果，再通过对话修改。每次成功生成都会保存源码、版本和对话，可以比较差异或恢复旧版。
 
-[三分钟体验与关键取舍](GUIDE.md) · [运行测试](TOOLS/testing.md)
+[三分钟体验与关键取舍](GUIDE.md) · [界面预览](#界面预览) · [本地运行](#本地运行) · [技术栈](#技术栈) · [项目目录](#项目目录) · [运行测试](TOOLS/testing.md)
 
 在工作台选择「只读提问」可以问当前代码，不产生文件改动。构建或首屏检查失败时，可以查看差异、修复或放弃草稿。成功版本可从预览工具栏或版本历史下载 ZIP，包含源码和可直接打开的离线预览。
 
 ## 界面预览
 
-| 登录页（日间） | 登录页互动 |
-| :---: | :---: |
-| ![白天的像素山景与登录表单](DOCS/screenshots/login.png) | ![输入用户名时月亮光晕增强，输入密码时小屋亮灯](DOCS/screenshots/login-interaction.png) |
-| **项目入口** | **实时生成预览** |
-| ![在首页新建项目或从侧栏打开最近的项目](DOCS/screenshots/projects.png) | ![对话修改后预览支持中英文切换的像素专注时钟](DOCS/screenshots/live-preview.png) |
-| **在线查看源码** | **查看代码变更** |
-| ![在文件树中选择文件并查看源码](DOCS/screenshots/source-code.png) | ![对比版本间新增和删除的代码](DOCS/screenshots/code-diff.png) |
+### 登录页（日间）
+
+![白天的像素山景与登录表单](DOCS/screenshots/login.png)
+
+### 登录页互动
+
+![输入用户名时月亮光晕增强，输入密码时小屋亮灯](DOCS/screenshots/login-interaction.png)
+
+### 项目入口
+
+![在首页新建项目或从侧栏打开最近的项目](DOCS/screenshots/projects.png)
+
+### 实时生成预览
+
+![对话修改后预览支持中英文切换的像素专注时钟](DOCS/screenshots/live-preview.png)
+
+### 在线查看源码
+
+![在文件树中选择文件并查看源码](DOCS/screenshots/source-code.png)
+
+### 查看代码变更
+
+![对比版本间新增和删除的代码](DOCS/screenshots/code-diff.png)
 
 ## 本地运行
 
@@ -38,9 +54,36 @@ docker compose up -d --build --wait web
 
 打开 [本地工作台](http://127.0.0.1:5173)，登录后在输入框底部选择「React + Vite」或「静态 HTML」。选「计数器」并发送，再输入「增加一个每次加五的按钮」。工作台可切换预览和代码，点击右上角历史图标可以恢复旧版。再次生成会从恢复后的版本继续，旧版本仍可查看。
 
+## 技术栈
+
+| 技术 | 用途 |
+| --- | --- |
+| React 19 + Vite 7 + Lucide React | 用 React 构建工作台界面，Vite 提供热更新和打包，Lucide 提供图标 |
+| Python 3.12 + FastAPI + Uvicorn | 提供登录、项目管理、生成任务和版本恢复接口 |
+| HTTPX | 调用兼容 Chat Completions 的模型接口 |
+| PostgreSQL 16 + Psycopg 3 | 保存项目、版本、源码与对话 |
+| Node.js 22 + npm + Vite | 在独立容器中构建生成的 React 项目 |
+| Playwright + Chromium | 保存版本前检查首页能否加载，在测试环境中验证用户操作流程 |
+| Docker Compose | 编排开发与测试环境 |
+
+## 项目目录
+
+| 路径 | 说明 |
+| --- | --- |
+| [frontend/src/](frontend/src/) | [main.jsx](frontend/src/main.jsx) 负责登录和项目首页，[Workspace.jsx](frontend/src/Workspace.jsx) 管理对话与预览，[ProjectFiles.jsx](frontend/src/ProjectFiles.jsx) 展示文件树、源码和版本差异。 |
+| [backend/](backend/) | [main.py](backend/main.py) 定义 API，[generator.py](backend/generator.py) 调用模型，[snapshot.py](backend/snapshot.py) 合并文件改动并计算差异，[export.py](backend/export.py) 生成下载包。数据表定义见 [schema.sql](backend/schema.sql)。 |
+| [builder/](builder/) | [compile.mjs](builder/compile.mjs) 构建生成的 React 项目，[registry.mjs](builder/registry.mjs) 代理 npm 依赖下载。 |
+| [TOOLS/](TOOLS/) | [checker.mjs](TOOLS/checker.mjs) 在浏览器中检查生成的页面。[testing.md](TOOLS/testing.md) 列出测试命令和环境要求。 |
+| [frontend/tests/e2e/](frontend/tests/e2e/) | 用浏览器验证登录、创建项目和修改预览等操作。 |
+| [backend/tests/](backend/tests/) | 包含 Python 单元测试和 [API 集成测试](backend/tests/integration/)。 |
+| [DOCS/screenshots/](DOCS/screenshots/) | 存放本页「界面预览」使用的原图。 |
+| [.env.example](.env.example) | 本地配置模板，列出登录账号和模型接口所需的环境变量。 |
+| [compose.yaml](compose.yaml) | 定义工作台、API、数据库、构建、依赖代理和浏览器检查服务。 |
+| [compose.test.yaml](compose.test.yaml) | 在开发配置上叠加测试服务和测试账号。[playwright.config.mjs](playwright.config.mjs) 指定前端和 API 测试目录。 |
+
 ## 开发与测试
 
-- 前端是 React + Vite，后端是单进程 FastAPI。开发时只对本机开放工作台端口，Vite 代理 `/api`。端口冲突时可在 `.env` 设置 `ATOMS_PORT`。
+- 后端是单进程 FastAPI。开发时只对本机开放工作台端口，Vite 代理 `/api`。端口冲突时可在 `.env` 设置 `ATOMS_PORT`。
 - 修改前端源码会热更新。修改 Python 代码后运行 `docker compose restart api`。修改 `.env` 后运行 `docker compose up -d --wait web` 使新配置生效。
 - 用 `docker compose exec web npm run build` 验证前端构建。前后端测试在[独立测试环境](TOOLS/testing.md)中运行，完整测试会调用真实模型。
 - 用 `docker compose down` 停止开发环境。PostgreSQL 数据卷保留项目、会话、对话和源码，删除数据卷会丢失数据。
