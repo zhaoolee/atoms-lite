@@ -1279,7 +1279,20 @@ iframe.narrow {
   margin-left: 10px;
   font: 12px ui-monospace, monospace;
 }
+.skill-separate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  font-size: 13px;
+  cursor: pointer;
+  accent-color: var(--ink);
+}
+.skill-separate input {
+  margin: 0;
+}
 .skill-actions {
+  flex-wrap: wrap;
   margin-bottom: 6px;
 }
 .skill-actions button {
@@ -1292,6 +1305,14 @@ iframe.narrow {
   background: var(--ink);
 }
 @media (max-width: 420px) {
+  .skill-dialog {
+    width: calc(100% - 20px);
+    padding: 18px 16px 20px;
+  }
+  .skill-dialog section {
+    margin-top: 14px;
+    padding-top: 14px;
+  }
   .home-tools .account-tools { gap: 1px }
   .home-tools .ghost { padding-inline: 7px }
   .home-tools .brand { gap: 4px; font-size: 15px }

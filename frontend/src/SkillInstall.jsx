@@ -5,7 +5,7 @@ import { api } from './api'
 const targets = { Codex: '.agents/skills', 'Claude Code': '.claude/skills', Pi: '.pi/agent/skills' }
 const archive = '/api/skills/atoms-lite.zip'
 
-function CopyField({ label, value, secret = false }) {
+function CopyField({ label, value, secret = false, preview }) {
   const [copied, setCopied] = useState(false)
   const [manual, setManual] = useState(false)
   const field = useRef(null)
@@ -20,19 +20,55 @@ function CopyField({ label, value, secret = false }) {
       setCopied(true)
     } catch {
       setManual(true)
-      field.current.select()
+      field.current?.select()
+    }
+  }
+  function copySelection(event) {
+    const input = event.currentTarget
+    if (preview && input.selectionStart === 0 && input.selectionEnd === preview.length) {
+      event.preventDefault()
+      event.clipboardData.setData('text/plain', value)
     }
   }
   return (
     <>
       <div className="skill-copy">
-        <input ref={field} aria-label={label} readOnly value={value} onFocus={e => e.target.select()}
+        <input ref={field} aria-label={label} readOnly value={preview ?? value}
+          onFocus={e => e.target.select()} onCopy={copySelection}
           type={secret && !manual ? 'password' : 'text'} autoComplete="off" />
         <button className="icon" aria-label={'复制' + label} title={'复制' + label} onClick={copy}>
           {copied ? <Check /> : <Copy />}
         </button>
       </div>
       {manual && <small>已选中，请手动复制。</small>}
+    </>
+  )
+}
+
+function Connection({ token }) {
+  const [separate, setSeparate] = useState(false)
+  const includeToken = token && !separate
+  const url = `export ATOMS_LITE_URL="${location.origin}"`
+  const command = includeToken
+    ? `${url} ATOMS_LITE_TOKEN="${token}"`
+    : url + ' && printf "Token: " && read -rs ATOMS_LITE_TOKEN && export ATOMS_LITE_TOKEN && echo'
+  return (
+    <>
+      {includeToken ? (
+        <p>复制下方命令到 Bash 或 Zsh 运行，已包含令牌。终端可能保存命令历史，请勿分享。</p>
+      ) : (
+        <p>{!token && '令牌仅在生成时可复制。若未保存，请重新生成。'}
+          在 Bash 或 Zsh 中运行下方命令，按提示粘贴令牌并回车。</p>
+      )}
+      <CopyField key={separate} label="连接命令" value={command}
+        preview={includeToken ? `${url} ATOMS_LITE_TOKEN="••••••••"` : undefined} />
+      {token && (
+        <label className="skill-separate">
+          <input type="checkbox" checked={separate} onChange={e => setSeparate(e.target.checked)} />
+          在终端单独输入令牌
+        </label>
+      )}
+      {token && <CopyField secret label="令牌" value={token} />}
     </>
   )
 }
@@ -46,8 +82,6 @@ export default function SkillInstall({ onClose }) {
   const destination = '~/' + targets[target]
   const install = 'd=$(mktemp -d) && curl -fsS "' + location.origin + archive +
     '" -o "$d/atoms.zip" && mkdir -p ' + destination + ' && unzip -n "$d/atoms.zip" -d ' + destination
-  const config = 'export ATOMS_LITE_URL="' + location.origin +
-    '" && printf "Token: " && read -rs ATOMS_LITE_TOKEN && export ATOMS_LITE_TOKEN && echo'
 
   async function update(method) {
     setBusy(true)
@@ -85,6 +119,8 @@ export default function SkillInstall({ onClose }) {
       <section>
         <strong>2 · 连接当前工作台</strong>
         <p>令牌可读写此账号的所有项目，生成会消耗模型额度。退出登录或会话到期后失效。</p>
+        {session?.active && <Connection key={session.token} token={session.token} />}
+        {session?.active && <small>有效至 {new Date(session.expires).toLocaleString('zh-CN')}，重新生成将使旧令牌失效。</small>}
         {session && (
           <div className="row skill-actions">
             <button disabled={busy} onClick={() => update('POST')}>
@@ -93,11 +129,7 @@ export default function SkillInstall({ onClose }) {
             {session.active && <button disabled={busy} onClick={() => update('DELETE')}>撤销令牌</button>}
           </div>
         )}
-        {session?.active && <small>有效至 {new Date(session.expires).toLocaleString('zh-CN')}，重新生成将使旧令牌失效。</small>}
-        {session?.token && <CopyField secret key={session.token} label="令牌" value={session.token} />}
         {error && <div role="alert">{error}</div>}
-        <p>在 Bash 或 Zsh 中运行下面的命令，提示时粘贴令牌并回车。令牌只显示一次，请勿发到对话中。</p>
-        <CopyField label="连接命令" value={config} />
       </section>
       <section>
         <strong>3 · 从同一终端启动 {target}</strong>
