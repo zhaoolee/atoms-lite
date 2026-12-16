@@ -21,6 +21,15 @@ docker compose -p atoms-lite-test -f compose.yaml -f compose.test.yaml down
 
 `down` 默认保留独立数据卷。带 `@generation` 的用例会调用真实模型，可能产生费用。L05 预期未登录请求在生成前被拒绝，也应使用隔离测试环境。测试串行运行，不自动重试或删除已有项目。
 
+## Skill 与构建画中画
+
+先启动上面的独立测试栈。第一条指令下载真实 ZIP，在临时目录调用 Python CLI 并使用真实模型创建和修改计数器，会产生模型费用。第二条在虚拟显示器下运行带窗口的 Chromium，检查切换标签页后的解码视频帧和退出时的轨道释放。
+
+```sh
+docker compose -p atoms-lite-test -f compose.yaml -f compose.test.yaml exec -T -e ATOMS_TEST_SKILL_GENERATION=1 api python -m unittest discover -s tests -p test_skill.py -v
+docker compose -p atoms-lite-test -f compose.yaml -f compose.test.yaml run --rm --no-deps -e ATOMS_TEST_PIP=1 tests xvfb-run -a npx playwright test --headed -g '画中画|首页切换 Skill'
+```
+
 ## 登录配置
 
 - 从 [.env.example](../.env.example) 复制出项目根目录的 `.env`，已有配置时保留原文件。服务端读取 `ATOMS_LOGIN_USERNAME` 和 `ATOMS_LOGIN_PASSWORD`。该文件仅本机使用。密码不写入文档、命令行参数和公开仓库。

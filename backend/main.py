@@ -2,14 +2,17 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
 import secrets
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from time import monotonic
 from typing import Literal, NamedTuple
 from uuid import UUID, uuid4
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import psycopg
 from psycopg.rows import dict_row
@@ -30,6 +33,11 @@ if not USER.strip() or not PASSWORD.strip():
     raise RuntimeError("登录配置不完整")
 COOKIE = "atoms_session"
 ACTIVE = ("running", "checking")
+SKILL_ZIP = "/api/skills/atoms-lite.zip"
+SKILL_PATHS = {
+    "GET": re.compile(r"/api/projects(?:/[0-9a-f-]+(?:/versions/[0-9]+/export)?)?"),
+    "POST": re.compile(r"/api/projects(?:/[0-9a-f-]+/(?:tasks|versions/[0-9]+/restore))?"),
+}
 workers = {}
 live_progress = {}
 attempts = defaultdict(deque)
@@ -90,7 +98,19 @@ async def protect(request: Request, call_next):
         and origin != f"{request.url.scheme}://{request.headers.get('host')}"
     ):
         return error("请求来源不匹配", 403)
-    if request.url.path not in ("/api/auth/login", "/api/health"):
+    if "authorization" in request.headers:
+        scheme, _, token = request.headers["authorization"].partition(" ")
+        if scheme.lower() != "bearer" or not token:
+            return error("Skill 令牌无效", 401)
+        async with db() as c:
+            valid = await one(c, "SELECT 1 FROM sessions WHERE skill_digest=%s AND expires>now()",
+                              (digest(token),))
+        if not valid:
+            return error("Skill 令牌无效或已过期", 401)
+        paths = SKILL_PATHS.get(request.method)
+        if not paths or not paths.fullmatch(request.url.path):
+            return error("Skill 令牌没有此权限", 403)
+    elif request.url.path not in ("/api/auth/login", "/api/health", SKILL_ZIP):
         token = request.cookies.get(COOKIE)
         if not token:
             return error("请登录", 401)
@@ -138,7 +158,7 @@ async def login(data: Login, response: Response, request: Request):
             (digest(request.cookies.get(COOKIE, "")),),
         )
         await c.execute(
-            "INSERT INTO sessions VALUES (%s, now()+interval '12 hours')", (digest(token),)
+            "INSERT INTO sessions (digest, expires) VALUES (%s, now()+interval '12 hours')", (digest(token),)
         )
     response.set_cookie(
         COOKIE,
@@ -158,6 +178,39 @@ async def logout(request: Request):
     response = Response(status_code=204)
     response.delete_cookie(COOKIE)
     return response
+
+
+@app.get(SKILL_ZIP)
+async def skill_package():
+    output = BytesIO()
+    root = Path(__file__).parent / "skills" / "atoms-lite"
+    with ZipFile(output, "w", compression=ZIP_DEFLATED) as bundle:
+        for name in ("SKILL.md", "agents/openai.yaml", "scripts/atoms.py"):
+            bundle.write(root / name, "atoms-lite/" + name)
+    return Response(output.getvalue(), media_type="application/zip", headers={
+        "Content-Disposition": 'attachment; filename="atoms-lite.zip"'
+    })
+
+
+@app.api_route("/api/skill-token", methods=["GET", "POST", "DELETE"])
+async def skill_token(request: Request):
+    session = digest(request.cookies[COOKIE])
+    token = None
+    async with db() as c:
+        if request.method == "GET":
+            row = await one(c, """SELECT skill_digest IS NOT NULL AS active, expires FROM sessions
+                                   WHERE digest=%s AND expires>now()""", (session,))
+        else:
+            if request.method == "POST":
+                token = secrets.token_urlsafe(32)
+            row = await one(c, """UPDATE sessions SET skill_digest=%s WHERE digest=%s AND expires>now()
+                                   RETURNING skill_digest IS NOT NULL AS active, expires""",
+                            (digest(token) if token else None, session))
+    if not row:
+        return error("登录已过期", 401)
+    if token:
+        row["token"] = token
+    return row
 
 
 @app.get("/api/projects")
@@ -567,6 +620,12 @@ class Restore(BaseModel):
 
 
 @app.post("/api/projects/{pid}/versions/{number}/restore")
+async def restore_version(pid: UUID, number: int, data: Restore, request: Request):
+    if "authorization" in request.headers and data.draft_id:
+        raise HTTPException(403, "请在工作台确认放弃草稿")
+    return await restore(pid, number, data)
+
+
 async def restore(pid: UUID, number: int, data: Restore):
     async with db() as c:
         snapshot = await snapshot_for(c, pid, number)

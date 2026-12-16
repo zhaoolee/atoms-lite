@@ -1151,6 +1151,9 @@ iframe.narrow {
   display: none;
 }
 @media (max-width: 760px) {
+  aside.project-sidebar {
+    display: none;
+  }
   .brand {
     gap: 12px;
   }
@@ -1216,4 +1219,107 @@ iframe.narrow {
     animation: none !important;
     transition: none !important;
   }
+}
+
+.skill-entry {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.skill-dialog {
+  width: min(500px, calc(100% - 28px));
+  max-height: 90dvh;
+  padding: 20px 24px 24px;
+}
+.skill-dialog section {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.skill-dialog p, .skill-dialog small {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.skill-dialog p, .skill-dialog a, .skill-actions, .skill-copy, .skill-targets {
+  margin-top: 9px;
+}
+.skill-dialog a, .skill-actions button, .skill-targets button {
+  font-size: 13px;
+}
+.skill-dialog a {
+  flex-wrap: wrap;
+}
+.skill-targets, .skill-copy {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.skill-targets {
+  padding: 4px;
+}
+.skill-targets button {
+  padding: 7px 0;
+  flex: 1;
+  color: var(--secondary);
+  border-radius: 7px;
+}
+.skill-targets button[aria-pressed=true] {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.skill-copy input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  margin-left: 10px;
+  font: 12px ui-monospace, monospace;
+}
+.skill-actions {
+  margin-bottom: 6px;
+}
+.skill-actions button {
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--soft);
+}
+.skill-actions button:first-child {
+  color: var(--surface);
+  background: var(--ink);
+}
+@media (max-width: 420px) {
+  .home-tools .account-tools { gap: 1px }
+  .home-tools .ghost { padding-inline: 7px }
+  .home-tools .brand { gap: 4px; font-size: 15px }
+  .home-tools .skill-entry svg { display: none }
+}
+@media (max-width: 350px) {
+  .home-tools .brand svg { display: none }
+}
+.build-pip {
+  white-space: nowrap;
+}
+.build-pip[aria-pressed=true] {
+  background: var(--ink);
+  color: var(--surface);
+}
+.pip-notice {
+  position: fixed;
+  z-index: 5;
+  top: 58px;
+  right: 16px;
+  max-width: calc(100vw - 32px);
+  padding: 12px;
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: var(--shadow);
+  border-radius: 12px;
+}
+@media (max-width: 760px) {
+  .build-pip span { display: none }
+  .build-pip { padding-inline: 8px }
 }

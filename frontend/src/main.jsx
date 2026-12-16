@@ -20,6 +20,7 @@ import {
   UserRound,
   ListTodo,
   SquarePlus,
+  Terminal,
   X,
   BookOpen,
   Clock3,
@@ -28,6 +29,7 @@ import { Brand, GrokIcon, Mascot } from './Mascot'
 import Scene from './Scene'
 import Select from './Select'
 import Workspace from './Workspace'
+import SkillInstall from './SkillInstall'
 import { api } from './api'
 import './style.css'
 import './login.css'
@@ -300,6 +302,7 @@ function Home({ projects, open, theme, logout, onDeleted }) {
   const [collapsed, setCollapsed] = useState(false)
   const [deleting, setDeleting] = useState(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [skillOpen, setSkillOpen] = useState(false)
   const sidebar = useRef(null)
   const Sidebar = mobile ? 'dialog' : 'aside'
   useEffect(() => {
@@ -376,6 +379,7 @@ function Home({ projects, open, theme, logout, onDeleted }) {
         </div>
       </Sidebar>
       {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
+      {skillOpen && <SkillInstall onClose={() => setSkillOpen(false)} />}
       {deleting && <DeleteProject project={deleting} onDeleted={onDeleted} onClose={() => setDeleting(null)} />}
       <header className="home-tools">
         {(mobile || collapsed) && (
@@ -388,6 +392,9 @@ function Home({ projects, open, theme, logout, onDeleted }) {
           </div>
         )}
         <div className="row account-tools">
+          <button className="ghost skill-entry" aria-haspopup="dialog" onClick={() => setSkillOpen(true)}>
+            <Terminal />安装 Skill
+          </button>
           {theme}
           <button className="ghost" aria-label="退出登录" onClick={logout}>
             <LogOut />

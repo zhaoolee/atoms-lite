@@ -1,6 +1,8 @@
 CREATE TABLE IF NOT EXISTS sessions (
   digest text PRIMARY KEY, expires timestamptz NOT NULL
 );
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS skill_digest text;
+CREATE UNIQUE INDEX IF NOT EXISTS session_skill ON sessions(skill_digest) WHERE skill_digest IS NOT NULL;
 CREATE TABLE IF NOT EXISTS projects (
   id uuid PRIMARY KEY, name text NOT NULL, current_no integer,
   updated_at timestamptz NOT NULL DEFAULT now()

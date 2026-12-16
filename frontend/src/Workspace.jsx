@@ -23,6 +23,7 @@ import { api } from './api'
 import { Brand, GrokIcon } from './Mascot'
 import ProjectFiles from './ProjectFiles'
 import Select from './Select'
+import BuildPip from './BuildPip'
 
 const previewSteps = {
   '请求模型生成项目文件': '正在生成项目文件',
@@ -90,6 +91,14 @@ function LiveCode({ progress }) {
   )
 }
 
+function taskLabel(task) {
+  const step = task?.steps.at(-1)
+  const progress = task?.state === 'running' ? task.progress : null
+  const label = step?.startsWith('变更文件 · ') ? '正在准备预览' : previewSteps[step] || step
+  return (step?.includes('重新生成一次') && progress ? '重新生成 · ' : '') +
+    (outputLabel(progress) || label || '正在准备项目')
+}
+
 function PreviewProgress({ task, startedAt, compact }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -100,16 +109,13 @@ function PreviewProgress({ task, startedAt, compact }) {
   const elapsed = [Math.floor(seconds / 60), seconds % 60]
     .map((n) => String(n).padStart(2, '0'))
     .join(':')
-  const step = task.steps.at(-1)
-  const label = step?.startsWith('变更文件 · ') ? '正在准备预览' : previewSteps[step] || step
   const progress = task.state === 'running' ? task.progress : null
   const path = progress?.paths?.at(-1)
   return (
     <div className={compact ? 'generation compact' : 'generation'} data-testid="preview-progress">
       {compact ? <LoaderCircle className="spin" aria-hidden="true" /> : <GrokIcon />}
       <strong role="status">
-        {step?.includes('重新生成一次') && progress ? '重新生成 · ' : ''}
-        {outputLabel(progress) || label || '正在准备项目'}
+        {taskLabel(task)}
       </strong>
       {path && (compact
         ? <span className="live-path" title={path}>{path}</span>
@@ -145,6 +151,11 @@ export default function Workspace({ id, theme, logout }) {
   const running = ['running', 'checking'].includes(last?.state)
   const generating = running && last.mode !== 'ask'
   const [chat, setChat] = useState(true)
+  const [pip, setPip] = useState(false)
+  const [offline, setOffline] = useState(false)
+  const startedAt = project?.messages.findLast(
+    (m) => m.task_id === last?.id && m.role === 'user',
+  )?.created_at
 
   useEffect(() => {
     let disposed = false,
@@ -154,10 +165,13 @@ export default function Workspace({ id, theme, logout }) {
         const p = await api(path)
         if (disposed) return
         show(p)
+        setOffline(false)
         warn('')
         if (['running', 'checking'].includes(p.tasks.at(-1)?.state)) timer = setTimeout(update, 850)
+        else if (pip) timer = setTimeout(update, 3000)
       } catch (e) {
         if (!disposed) {
+          setOffline(true)
           warn(e.message)
           timer = setTimeout(update, 3500)
         }
@@ -168,7 +182,7 @@ export default function Workspace({ id, theme, logout }) {
       disposed = true
       clearTimeout(timer)
     }
-  }, [path, reload])
+  }, [path, reload, pip])
 
   useEffect(() => {
     let stale = false
@@ -277,6 +291,8 @@ export default function Workspace({ id, theme, logout }) {
           <button className="ghost small-only" onClick={() => setChat(!chat)}>
             {chat ? '预览' : '对话'}
           </button>
+          <BuildPip enabled={pip} onChange={setPip} name={project.name} task={last}
+            label={taskLabel(last)} startedAt={startedAt} current={current} draft={savedDraft} offline={offline} />
           <button className="icon" title="历史版本" aria-label="历史版本" onClick={() => history(true)}>
             <History />
           </button>
@@ -478,9 +494,7 @@ export default function Workspace({ id, theme, logout }) {
               <PreviewProgress
                 key={last.id}
                 task={last}
-                startedAt={project.messages.findLast(
-                  (m) => m.task_id === last.id && m.role === 'user',
-                )?.created_at}
+                startedAt={startedAt}
                 compact={!!version}
               />
             )}

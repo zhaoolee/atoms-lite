@@ -68,6 +68,10 @@ test('修改过程中可操作原预览，停止后保留页面状态，只读�
   const button = page.frameLocator('iframe').getByRole('button');
   await expect(progress).toContainText('src/App.jsx');
   await expect(progress.getByTestId('live-code')).toHaveCount(0);
+  // Let the compact progress row settle above the iframe and check that its clock stays live.
+  const timer = progress.getByRole('timer');
+  const firstTick = await timer.textContent();
+  await expect(timer).not.toHaveText(firstTick);
   await button.click();
   await expect(button).toHaveText('1');
   await page.getByRole('button', { name: '停止' }).click();
@@ -126,4 +130,55 @@ test('窄屏减少动效时仍可读进度，失败后退出等待', async ({ pa
   await expect(emptyIcon).toHaveAttribute('width', '60');
   await expect(emptyIcon).toHaveAttribute('height', '60');
   await expect(progress).toHaveCount(0);
+});
+
+test('画中画不可用时给出提示，构建和停止不受影响', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(document, 'pictureInPictureEnabled', { value: false }));
+  const { progress } = await openGeneratingProject(page);
+  await page.getByLabel('构建画中画').click();
+  await expect(page.getByRole('alert')).toContainText('未开放');
+  await expect(progress).toBeVisible();
+  await page.getByRole('button', { name: '停止' }).click();
+  await expect(progress).toHaveCount(0);
+});
+
+test('原生画中画在后台更新视频画面，结束后释放视频轨道', async ({ page, context }) => {
+  test.skip(!process.env.ATOMS_TEST_PIP, 'Requires headed Chromium with a display');
+  const { task, project } = await openGeneratingProject(page);
+  await page.getByLabel('构建画中画').click();
+  await expect(page.getByLabel('退出构建画中画')).toBeVisible();
+  const video = page.locator('video');
+  const track = await video.evaluateHandle(v => v.srcObject.getVideoTracks()[0]);
+  expect(await video.evaluate(v => document.pictureInPictureElement === v &&
+    v.videoWidth === 720 && v.srcObject.getAudioTracks().length === 0)).toBe(true);
+  // Read decoded pixels, excluding the clock and activity meter.
+  const sample = () => video.evaluate(v => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 74;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(v, 0, -156);
+    return ctx.getImageData(0, 0, 720, 74).data.reduce((a, b) => a + b, 0);
+  });
+  const first = await sample();
+  // Playwright keeps document.visibilityState visible. Check the native tab focus instead.
+  const session = await context.newCDPSession(page);
+  await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  const other = await context.newPage();
+  await other.bringToFront();
+  await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false);
+  expect(await other.evaluate(() => document.hasFocus())).toBe(true);
+  task.state = 'checking';
+  task.steps.push('安装 npm 依赖并用 Vite 构建模块');
+  await expect.poll(sample).not.toBe(first);
+  const checking = await sample();
+  task.state = 'succeeded';
+  project.current_no = 1;
+  await expect.poll(sample).not.toBe(checking);
+  expect(await page.evaluate(() => !document.hasFocus() && !!document.pictureInPictureElement)).toBe(true);
+  await page.bringToFront();
+  await page.getByLabel('退出构建画中画').click();
+  await expect.poll(() => track.evaluate(t => t.readyState)).toBe('ended');
+  await expect(page.getByLabel('构建画中画', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('project-preview')).toBeVisible();
 });

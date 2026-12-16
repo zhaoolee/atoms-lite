@@ -1,0 +1,4 @@
+interface:
+  display_name: "Atoms Lite"
+  short_description: "Create, revise and export web apps with Atoms Lite"
+  default_prompt: "Use $atoms-lite to build a simple counter and return its workspace link."

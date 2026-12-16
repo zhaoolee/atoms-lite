@@ -2,11 +2,22 @@
 
 在浏览器中描述想做的网页，预览结果，再通过对话修改。每次成功生成都会保存源码、版本和对话，可以比较差异或恢复旧版。
 
-[三分钟体验与关键取舍](GUIDE.md) · [界面预览](#界面预览) · [本地运行](#本地运行) · [技术栈](#技术栈) · [项目目录](#项目目录) · [运行测试](TOOLS/testing.md)
+[打开工作台](https://atoms-lite.v2fy.com/) · [下载 Skill](https://atoms-lite.v2fy.com/api/skills/atoms-lite.zip) · [三分钟体验与关键取舍](GUIDE.md) · [界面预览](#界面预览) · [本地运行](#本地运行) · [技术栈](#技术栈) · [项目目录](#项目目录) · [运行测试](TOOLS/testing.md)
 
 [实现思路与关键取舍](#实现思路与关键取舍) · [当前完成程度](#当前完成程度) · [后续扩展与优先级](#后续扩展与优先级)
 
 在工作台选择「只读提问」可以问当前代码，不产生文件改动。构建或首屏检查失败时，可以查看差异、修复或放弃草稿。成功版本可从预览工具栏或版本历史下载 ZIP，包含源码和可直接打开的离线预览。
+
+## 用 Skill 创建应用，在画中画里跟踪构建
+
+1. 登录[工作台](https://atoms-lite.v2fy.com/)，点击首页右上角的「安装 Skill」，选择 Codex、Claude Code 或 Pi。复制安装命令，或把 [ZIP](https://atoms-lite.v2fy.com/api/skills/atoms-lite.zip) 解压到弹窗中标注的目录。脚本只需要 Python 3.9+ 标准库。
+2. 点击「生成令牌」。在 Bash 或 Zsh 运行连接命令，等终端提示后粘贴令牌，再从同一终端启动客户端。连接命令会为当前终端设置 `ATOMS_LITE_URL` 和 `ATOMS_LITE_TOKEN`。远程站点使用 HTTPS。
+3. 让智能体「使用 Atoms Lite 创建一个有加一和重置按钮的计数器，完成后给我项目链接」。打开返回的工作台链接，点击顶部「构建画中画」。
+4. 保持项目标签页打开，切换到其他页面。让智能体「在刚才的项目中增加加五按钮，保留原有交互」。小窗会显示当前项目、构建阶段、文件和耗时。完成后返回工作台，依次点击「加五」「加一」，数字应变成 6。
+
+[Skill 的六项命令](backend/skills/atoms-lite/SKILL.md)支持列出项目、创建、修改、查询状态、导出和恢复。令牌能访问当前账号的全部项目。生成会消耗模型额度。请勿将令牌发到对话中，或写入项目文件。可以在签发令牌的浏览器会话中撤销它，重新签发、退出或会话到期也会使旧令牌失效。
+
+画中画将状态绘制成无声视频，不录制屏幕。已在桌面 Chromium 验证。浏览器不支持或禁用画中画时，仍可在工作台查看进度。
 
 ## 界面预览
 
@@ -21,6 +32,14 @@
 ### 项目入口
 
 ![在首页新建项目或从侧栏打开最近的项目](DOCS/screenshots/projects.png)
+
+### 安装 Agent Skill
+
+![选择智能体客户端、下载 Skill 和配置访问令牌](DOCS/screenshots/skill-install.png)
+
+### 构建画中画
+
+![切换到其他标签页后，画中画显示正在编写的文件和字符数](DOCS/screenshots/build-pip.png)
 
 ### 实时生成预览
 
@@ -73,6 +92,7 @@ docker compose up -d --build --wait web
 | 路径 | 说明 |
 | --- | --- |
 | [frontend/src/](frontend/src/) | [main.jsx](frontend/src/main.jsx) 负责登录和项目首页，[Workspace.jsx](frontend/src/Workspace.jsx) 管理对话与预览，[ProjectFiles.jsx](frontend/src/ProjectFiles.jsx) 展示文件树、源码和版本差异。 |
+| Skill 与画中画 | [SKILL.md](backend/skills/atoms-lite/SKILL.md) 说明调用方法。[SkillInstall.jsx](frontend/src/SkillInstall.jsx) 提供安装命令、ZIP 下载和令牌管理。[BuildPip.jsx](frontend/src/BuildPip.jsx) 将项目进度绘制成视频。 |
 | [backend/](backend/) | [main.py](backend/main.py) 定义 API，[generator.py](backend/generator.py) 调用模型，[snapshot.py](backend/snapshot.py) 合并文件改动并计算差异，[export.py](backend/export.py) 生成下载包。数据表定义见 [schema.sql](backend/schema.sql)。 |
 | [builder/](builder/) | [compile.mjs](builder/compile.mjs) 构建生成的 React 项目，[registry.mjs](builder/registry.mjs) 代理 npm 依赖下载。 |
 | [TOOLS/](TOOLS/) | [checker.mjs](TOOLS/checker.mjs) 在浏览器中检查生成的页面。[testing.md](TOOLS/testing.md) 列出测试命令和环境要求。 |
@@ -107,11 +127,12 @@ Atoms Lite 是一个用自然语言创建和修改前端网站的工作台。首
 | 登录与首页 | 支持预设账号登录、保持会话和退出。登录页可切换日夜场景，输入时日月光晕和小屋灯光会变化。首页按本地时间问候，显示当前模型、技术栈选项和账号设置。 | 没有开放注册、独立用户空间和项目成员权限。模型连接仍需在服务端配置。 |
 | 项目管理 | 支持新建、重命名、重开和删除。最近项目列表显示模型生成的图标、版本和更新日期。桌面端可收起侧栏，手机端可打开抽屉切换项目。 | 生成期间不能删除项目。没有回收站，确认删除会永久移除对话、草稿和所有历史版本。 |
 | 对话与任务 | 支持连续修改、只读提问和停止任务。生成时显示当前步骤与耗时。模型支持流式输出时，还能看到接收进度和正在编写的文件。 | 非流式响应需等模型返回完整内容。API 重启后，可继续修改已保存的草稿，未完成的任务无法自动续跑。 |
+| 外部智能体与画中画 | 可从客户端调用工作台，用画中画跟踪同一项目的后续构建。 | 令牌与浏览器登录会话绑定，暂不支持按项目授权。小窗需要原工作台标签页保持打开。 |
 | 生成与预览 | 支持 React + Vite 和静态 HTML。修改过程中仍能操作上一版页面。Chromium 自动检查首页内容和脚本错误，用户可切换桌面与窄屏预览。 | 首屏检查无法判断生成结果是否满足全部需求。平台还不能为每个项目自动重放用户操作。 |
 | 代码与修复 | 提供只读文件树、源码和逐文件差异。构建或检查失败后，可带着错误反馈修复草稿，也可放弃改动。 | 没有在线代码编辑器、交互终端或点选页面元素进行编辑的功能。 |
 | 版本与交付 | 支持查看历史、恢复旧版、从旧版继续生成，以及下载包含源码和离线预览的 ZIP。 | 工作台可以部署上线，生成的网站仍需自行部署。平台尚未为这些网站提供一键发布、独立后端或托管数据库。 |
 
-**验证记录（2026-12-16）**　公开源码在独立 Docker 环境中通过前端生产构建、20 项 Python 测试和 28 项 Playwright 测试，其中 4 项调用了真实模型。复测步骤见[测试说明](TOOLS/testing.md)。
+**验证记录（2026-12-16）**　独立 Docker 环境通过前端生产构建、21 项无需模型的 Python 测试和 27 项浏览器及接口测试。正式站使用下载的 Skill 创建并修改了计数器，验证了后台画中画更新、导出和版本恢复。首次模型请求超时后，在同一项目中重试成功。复测步骤见[测试说明](TOOLS/testing.md)。
 
 测试覆盖[登录场景](frontend/tests/e2e/login-scene.spec.mjs)、[项目侧栏与删除](frontend/tests/e2e/sidebar.spec.mjs)、[项目图标](backend/tests/test_project_icons.py)、[流式响应与中断](backend/tests/test_streaming.py)、[生成进度](frontend/tests/e2e/preview-progress.spec.mjs)、[生成与重开](frontend/tests/e2e/counter.spec.mjs)、[版本恢复](frontend/tests/e2e/blog.spec.mjs)和[草稿修复](backend/tests/test_recovery.py)。断线重连、数据库写入失败、跨项目隔离和任务结束后的资源回收仍需补齐回归验证。
 
