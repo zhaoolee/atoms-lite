@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from export import archive
-from generator import BASE, KEY, MODEL, ModelProgress, generate, validate
+from generator import BASE, KEY, MODEL, MODEL_BUDGET_SECONDS, ModelProgress, generate, validate
 from snapshot import ENTRY, BuildError, ModelFormatError, changed_paths, changes_between, preview, with_navigation
 from vite import PACKAGE, compile_project
 
@@ -543,7 +543,8 @@ async def build(pid, tid, prompt, base, stack, mode, draft_id):
         await step(tid, f"读取 {origin} · {len(old)} 个文件" if old else "准备空白项目")
         if mode == "ask":
             await step(tid, "只读分析当前版本")
-            result = await asyncio.wait_for(generate(prompt, old, stack, readonly=True), timeout=120)
+            async with asyncio.timeout(MODEL_BUDGET_SECONDS):
+                result = await generate(prompt, old, stack, readonly=True)
             await finish(pid, tid, "succeeded", result.answer or "本次没有文件变动。", "answered")
             return
         if draft:
@@ -554,7 +555,7 @@ async def build(pid, tid, prompt, base, stack, mode, draft_id):
             )
         await step(tid, "请求模型修改草稿" if draft else "请求模型生成项目文件")
         # Share the original timeout, and never retry network, auth or build failures.
-        async with asyncio.timeout(120):
+        async with asyncio.timeout(MODEL_BUDGET_SECONDS):
             for retry in (False, True):
                 if retry:
                     await step(tid, "返回的文件格式有误，重新生成一次")
@@ -596,7 +597,7 @@ async def build(pid, tid, prompt, base, stack, mode, draft_id):
     except BuildError as exc:
         await finish(pid, tid, "failed", str(exc))
     except TimeoutError:
-        await finish(pid, tid, "failed", "模型请求超时，请重试。")
+        await finish(pid, tid, "failed", f"本轮模型生成已达到 {MODEL_BUDGET_SECONDS} 秒上限，请缩小修改范围后重试。")
     except Exception as exc:
         logging.error("Build %s failed (%s)", tid, type(exc).__name__)
         await finish(pid, tid, "failed", "无法完成生成，请稍后重试。")

@@ -98,3 +98,68 @@ class StreamingTests(IsolatedAsyncioTestCase):
             self.assertNotIn(tid, main.live_progress)
             self.assertNotIn("progress", (await main.details(pid))["tasks"][-1])
             self.assertEqual((await main.delete_project(pid)).status_code, 204)
+
+
+class TimedStream(httpx.AsyncByteStream):
+    def __init__(self, parts):
+        self.parts = parts
+
+    async def __aiter__(self):
+        for delay, chunk in self.parts:
+            await asyncio.sleep(delay)
+            yield chunk
+
+
+class TimeoutTests(IsolatedAsyncioTestCase):
+    def model(self, parts, content_type="text/event-stream", first=0.3, idle=0.12):
+        self.enterContext(patch.multiple(generator, BASE="https://model.invalid", MODEL="test",
+                                         KEY="test", FIRST_OUTPUT_SECONDS=first, IDLE_SECONDS=idle))
+        def respond(request):
+            return httpx.Response(200, headers={"content-type": content_type}, stream=TimedStream(parts))
+        client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        self.enterContext(patch.object(generator.httpx, "AsyncClient", return_value=client))
+
+    async def test_keepalives_and_empty_deltas_do_not_count_as_first_output(self):
+        self.model([(0.02, part) for part in [b": heartbeat\n\n", event(role="assistant"),
+                    event(content=""), b'data: {"choices":[]}\n\n'] * 5], first=0.12)
+        with self.assertRaisesRegex(main.BuildError, "首次输出"):
+            await generator.complete([], generator.ModelProgress())
+
+    async def test_keepalives_do_not_renew_idle_deadline(self):
+        self.model([(0, event(content="start"))] + [(0.03, b": ping\n\n")] * 10)
+        with self.assertRaisesRegex(main.BuildError, "没有新输出"):
+            await generator.complete([], generator.ModelProgress())
+
+    async def test_real_progress_renews_deadline_beyond_initial_limit(self):
+        self.model([(0.05, event(reasoning_content="private"))] * 4 +
+                   [(0.05, event(content="A")), (0.05, event(content="B")), (0, b"data: [DONE]\n\n")],
+                   first=0.18, idle=0.18)
+        progress = generator.ModelProgress()
+        self.assertEqual(await generator.complete([], progress), "AB")
+        self.assertEqual((progress.characters, progress.chunks), (2, 6))
+
+    async def test_buffered_response_has_idle_deadline(self):
+        self.model([(0, b'{"choices":'), (0.35, b"[]}")], content_type="application/json")
+        with self.assertRaisesRegex(main.BuildError, "没有新输出"):
+            await generator.complete([])
+
+    async def test_generation_budget_is_shared_across_format_retry(self):
+        async def generate(*args, progress, retry_format):
+            if not retry_format:
+                await asyncio.sleep(0.17)
+                raise main.ModelFormatError("bad response")
+            for _ in range(6):
+                progress.receive({"content": "data"})
+                await asyncio.sleep(0.035)
+            self.fail("Retry incorrectly received a fresh budget")
+
+        with patch.object(main, "MODEL_BUDGET_SECONDS", 0.32), patch.object(main, "generate", generate):
+            job = await main.submit(main.Command(request_id=uuid4(), prompt="超时回归"), None)
+            await main.workers[job["task_id"]]
+        project = await main.details(job["project_id"])
+        self.assertEqual(project["tasks"][-1]["state"], "failed")
+        self.assertIn("重新生成一次", project["tasks"][-1]["steps"][-1])
+        self.assertIn("上限", project["messages"][-1]["body"])
+        self.assertFalse(project["versions"])
+        self.assertIsNone(project["draft_id"])
+        self.assertNotIn(job["task_id"], main.live_progress)

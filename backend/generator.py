@@ -13,6 +13,9 @@ from snapshot import BuildError, ModelFormatError, parse_generation, valid_path,
 BASE = os.getenv("ATOMS_BASE_URL", "").rstrip("/")
 KEY = os.getenv("ATOMS_API_KEY", "").strip()
 MODEL = os.getenv("ATOMS_MODEL", "").strip()
+FIRST_OUTPUT_SECONDS = 180
+IDLE_SECONDS = 120
+MODEL_BUDGET_SECONDS = 600
 SYSTEM = """Build beautiful, interactive websites. For a question only, respond with ANSWER:
 followed by plain text without changing files. Otherwise return only valid JSON:
 {"files":{"index.html":"...","src/main.jsx":"...","src/App.jsx":"...","src/style.css":"...","package.json":"..."}}
@@ -96,12 +99,14 @@ class ModelProgress:
                 raise BuildError("模型输出过长，请精简需求。")
             self.parts.append(text)
             self.phase = "receiving"
-        elif not self.parts and (delta.get("reasoning_content") or delta.get("reasoning")):
-            self.phase = "analyzing"
+        elif delta.get("reasoning_content") or delta.get("reasoning"):
+            if not self.parts:
+                self.phase = "analyzing"
         else:
-            return
+            return False
         self.chunks += 1
         self.updated = monotonic()
+        return True
 
     def snapshot(self):
         info = {"phase": self.phase, "characters": self.characters, "chunks": self.chunks,
@@ -125,7 +130,11 @@ class ModelProgress:
         return info
 
 
-async def read_stream(response, progress):
+def renew(deadline):
+    deadline.reschedule(asyncio.get_running_loop().time() + IDLE_SECONDS)
+
+
+async def read_stream(response, progress, deadline):
     progress.phase = "connected"
     finished = False
     async for line in response.aiter_lines():
@@ -143,7 +152,8 @@ async def read_stream(response, progress):
         if not event.get("choices"):
             continue  # Usage-only chunk.
         choice = event["choices"][0]
-        progress.receive(choice.get("delta") or {})
+        if progress.receive(choice.get("delta") or {}):
+            renew(deadline)
         if choice.get("finish_reason"):
             finished = True
     if not finished:
@@ -160,7 +170,10 @@ async def complete(messages, progress=None):
     if progress:
         body["stream"] = True
     try:
-        async with httpx.AsyncClient(timeout=115) as client:
+        # One deadline covers connection, first output and any streaming fallback.
+        # The caller independently caps the whole generation, including format retries.
+        received = False
+        async with asyncio.timeout(FIRST_OUTPUT_SECONDS) as deadline, httpx.AsyncClient(timeout=None) as client:
             while True:
                 async with client.stream("POST", url, headers=headers, json=body) as r:
                     if not r.is_success:
@@ -172,14 +185,23 @@ async def complete(messages, progress=None):
                             continue
                         raise BuildError(f"模型服务返回 HTTP {r.status_code}，请检查配置或稍后重试。")
                     if progress and "text/event-stream" in r.headers.get("content-type", "").lower():
-                        result = await read_stream(r, progress)
+                        result = await read_stream(r, progress, deadline)
                     else:
                         if progress:
                             progress.phase = "buffered"
-                        await r.aread()
-                        result = r.json()["choices"][0]["message"]["content"]
+                        raw = bytearray()
+                        async for chunk in r.aiter_bytes():
+                            raw.extend(chunk)
+                            if chunk.strip():
+                                received = True
+                                renew(deadline)
+                        result = json.loads(raw)["choices"][0]["message"]["content"]
                     result = result.strip()
                     break
+    except TimeoutError:
+        if received or (progress and progress.chunks):
+            raise BuildError(f"模型连续 {IDLE_SECONDS} 秒没有新输出，请重试。") from None
+        raise BuildError(f"等待模型首次输出超过 {FIRST_OUTPUT_SECONDS} 秒，请重试。") from None
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, IndexError, KeyError, AttributeError, TypeError):
         raise BuildError("模型连接异常或响应格式不兼容，请检查服务端配置。") from None
     if not result or "\x00" in result:

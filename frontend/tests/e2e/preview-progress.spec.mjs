@@ -91,7 +91,7 @@ test('分析与代码流可见，片段仅作文本展示，重试时清空旧�
   task.progress.chunks = 250;
   await expect(progress).toContainText('250 个响应片段');
   task.progress = {
-    phase: 'receiving', paths: ['index.html', 'src/App.jsx'], characters: 2380,
+    phase: 'receiving', paths: ['index.html', 'src/App.jsx'], characters: 2380, idle_seconds: 0,
     lines: 61, tail: ['<img src=x onerror=alert(1)>', 'export default function App()'],
   };
   const code = progress.getByTestId('live-code');
@@ -99,6 +99,9 @@ test('分析与代码流可见，片段仅作文本展示，重试时清空旧�
   await expect(code).toContainText('<img src=x');
   await expect(code.locator('img')).toHaveCount(0);
   await expect(progress).toContainText('2,380 字符');
+  await expect(progress).toContainText('刚刚更新');
+  task.progress.idle_seconds = 17;
+  await expect(progress).toContainText('17 秒前更新');
   await expect(page.getByTestId('output-files')).toContainText('index.html');
   await page.reload();
   await expect(code).toContainText('function App');
@@ -152,15 +155,20 @@ test('原生画中画在后台更新视频画面，结束后释放视频轨道',
   expect(await video.evaluate(v => document.pictureInPictureElement === v &&
     v.videoWidth === 720 && v.srcObject.getAudioTracks().length === 0)).toBe(true);
   // Read decoded pixels, excluding the clock and activity meter.
-  const sample = () => video.evaluate(v => {
+  const sample = (y = 156) => video.evaluate((v, y) => {
     const canvas = document.createElement('canvas');
     canvas.width = 720;
     canvas.height = 74;
     const ctx = canvas.getContext('2d');
-    ctx.drawImage(v, 0, -156);
+    ctx.drawImage(v, 0, -y);
     return ctx.getImageData(0, 0, 720, 74).data.reduce((a, b) => a + b, 0);
-  });
+  }, y);
+  const waiting = await sample(253);
+  task.progress = { phase: 'receiving', characters: 420, chunks: 5, idle_seconds: 1 };
+  await expect(page.getByTestId('preview-progress')).toContainText('420 字符');
+  await expect.poll(() => sample(253)).not.toBe(waiting);
   const first = await sample();
+  const stats = await sample(253);
   // Playwright keeps document.visibilityState visible. Check the native tab focus instead.
   const session = await context.newCDPSession(page);
   await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
@@ -168,6 +176,11 @@ test('原生画中画在后台更新视频画面，结束后释放视频轨道',
   await other.bringToFront();
   await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false);
   expect(await other.evaluate(() => document.hasFocus())).toBe(true);
+  task.progress.idle_seconds = 19;
+  await expect.poll(() => sample(253)).not.toBe(stats);
+  const idle = await sample(253);
+  task.progress.characters = 12345;
+  await expect.poll(() => sample(253)).not.toBe(idle);
   task.state = 'checking';
   task.steps.push('安装 npm 依赖并用 Vite 构建模块');
   await expect.poll(sample).not.toBe(first);

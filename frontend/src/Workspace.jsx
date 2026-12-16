@@ -23,7 +23,7 @@ import { api } from './api'
 import { Brand, GrokIcon } from './Mascot'
 import ProjectFiles from './ProjectFiles'
 import Select from './Select'
-import BuildPip from './BuildPip'
+import BuildPip, { progressAge } from './BuildPip'
 
 const previewSteps = {
   '请求模型生成项目文件': '正在生成项目文件',
@@ -60,9 +60,7 @@ function OutputStats({ progress }) {
         <span>已收到 {progress.chunks.toLocaleString('zh-CN')} 个响应片段</span>
       )}
       {count > 0 && <span>已接收 {count.toLocaleString('zh-CN')} 字符</span>}
-      {progress.idle_seconds >= 6 && ['receiving', 'analyzing'].includes(progress.phase) && (
-        <span>{progress.idle_seconds} 秒前更新</span>
-      )}
+      {(progress.chunks > 0 || count > 0) && <span>{progressAge(progress)}</span>}
     </span>
   )
 }
