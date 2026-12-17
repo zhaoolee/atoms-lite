@@ -1,5 +1,11 @@
 # Atoms Lite
 
+用自然语言生成前端网站，在同一个工作台里修改、预览、查看差异和恢复版本。
+
+[在线体验](https://atoms-lite.v2fy.com/) · [三分钟上手](GUIDE.md) · [开发约定](AGENTS.md) · [设计文档](DOCS/README.md) · [工程决策](MEMORY/decisions.md) · [验收记录](DOCS/10-delivery.md)
+
+**从一次版本恢复读懂项目**　假设 V2 改坏了页面，用户恢复 V1 后继续修改，怎样保留 V2，同时让 V3 基于 V1？可以从[操作用例](frontend/tests/e2e/blog.spec.mjs)追到 [FastAPI 的 restore 和 finish](backend/main.py)，再看 [PostgreSQL 的父版本约束](backend/schema.sql)和[过期草稿回归测试](backend/tests/test_recovery.py)。
+
 ![](./README.assets/6cce8a9763feb3e64e1d236654ca19f9c25b8396c66fe7ce6babfe5765f94a17.png)
 
 ![](./README.assets/a2d638d3d82b5c1fddef997c696433daadd17bb676db4bc63952030cabb6a9f6.gif)
@@ -112,6 +118,8 @@ docker compose up -d --build --wait web
 
 ## 项目目录
 
+[AGENTS.md](AGENTS.md) 串起需求、开发和验收流程。[功能清单](DOCS/FEATURES.md) 标注交付范围，[发布流程](PROMPTS/deploy-to-production.md) 说明如何验证和回滚。使用 `python3 TOOLS/package-source.py` 生成可复核的源码包 `dist/atoms-lite-source.zip`。
+
 | 路径 | 说明 |
 | --- | --- |
 | [frontend/src/](frontend/src/) | [main.jsx](frontend/src/main.jsx) 负责登录和项目首页，[Workspace.jsx](frontend/src/Workspace.jsx) 管理对话与预览，[ProjectFiles.jsx](frontend/src/ProjectFiles.jsx) 展示文件树、源码和版本差异。 |
@@ -200,3 +208,5 @@ Atoms Lite 是一个用自然语言创建和修改前端网站的工作台。首
 在「代码」里展开文件夹查看源码，在「查看代码差异」里逐个查看新增、修改和删除的文件。可以继续输入「只修改 css/main.css，把背景换成浅灰色」。每个版本保存完整文件快照，原有单文件版本仍可查看和恢复。
 
 模型会收到当前需求和所选版本的源码，可能产生费用，请勿在需求中放入密钥。独立 Chromium 容器检查首页能否加载，通过后才保存版本。浏览器在受限的 iframe 中预览，不加载外部依赖或跨站 API，生成站点的独立后端暂不支持。首页检查无法替代实际功能测试。
+
+根目录 Compose 用于本地开发。部署示例见[生产配置模板](TOOLS/deploy/)和[发布流程](PROMPTS/deploy-to-production.md)。详见[功能进度](DOCS/FEATURES.md)和[文档导航](DOCS/README.md)。

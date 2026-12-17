@@ -1,5 +1,6 @@
 # 测试运行说明
 
+[首轮用例](../DOCS/09-test-cases.md) · [测试规范](../DOCS/07-testing.md)
 
 测试在独立的 Docker Compose 测试环境运行。先从已有 `.env` 加载模型配置，`compose.test.yaml` 自动覆盖为专用登录和独立数据卷，不发布测试端口。必须使用 `-p atoms-lite-test`。
 
@@ -45,13 +46,13 @@ docker compose -p atoms-lite-test -f compose.yaml -f compose.test.yaml run --rm 
 
 ## 测试先行约定
 
-这些名字用于对齐待实现页面与接口。若设计调整，同时更新测试和说明。
+以下约定用于对齐页面、接口和测试。若设计调整，同时更新测试和说明。
 
 | 场景 | 约定 |
 | --- | --- |
 | 登录页 | 输入框标签为「用户名」「密码」。按钮为「登录」「退出登录」。失败提示使用 alert。 |
 | 会话 | `POST /api/auth/login` 接收 JSON 字段 `username`、`password`。成功 200 并设置 `atoms_session`，错误 401 且 `message` 为「用户名或密码错误」。`POST /api/auth/logout` 成功 204 并使原会话失效。 |
-| 项目 | `POST /api/projects` 接收 `request_id`、`prompt` 和可选的 `stack`（默认 `react`，也可传 `static`），返回 202 和 `project_id`、`task_id`。列表返回 `items[].id`，详情含 `messages[]` 的 `role`、`body`、`task_id`。 |
+| 项目 | `POST /api/projects` 接收 `request_id`、`prompt` 和可选的 `stack`（默认 `react`，也可传 `static`），返回 202 和 `project_id`、`task_id`。列表返回 `items[].id`，详情含 `messages[]` 的 `role`、`body`、`task_id`。已登录时的错误码按 [接口草案](../DOCS/04-architecture.md) 处理。 |
 | 工作台 | 首页输入框和聊天框的 data-testid 分别为 `project-prompt`、`chat-input`。按钮名为「创建并生成」「发送」。`project-link` 使用项目路径作为 href。 |
 | 内容与状态 | `tool-step`、`user-message`、`show-diff`、`file-diff`、`preview-tab` 对应步骤、请求、差异入口、差异正文及预览页签。 |
 | 预览 | `current-version` 与 `preview-version` 分别显示当前和实际展示的编号，如 V1。预览 iframe 使用 `project-preview`。生成网站内部通过可见文字和按钮角色定位。 |

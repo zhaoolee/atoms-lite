@@ -1,0 +1,117 @@
+name: atoms-lite-prod
+
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: {max-size: "8m", max-file: "3"}
+
+services:
+  db:
+    <<: *runtime
+    image: atoms-lite-prod-postgres:16-alpine
+    environment:
+      POSTGRES_DB: atoms
+      POSTGRES_USER: atoms
+      POSTGRES_PASSWORD: ${ATOMS_DB_PASSWORD:?Missing database password}
+    volumes:
+      - data:/var/lib/postgresql/data
+    networks: [data]
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atoms -d atoms"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+  builder:
+    <<: *runtime
+    image: atoms-lite-prod-builder:${RELEASE:?Missing release}
+    depends_on: [registry]
+    networks: [builds, packages]
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777,nosuid,nodev,noexec
+    init: true
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  registry:
+    <<: *runtime
+    image: atoms-lite-prod-builder:${RELEASE:?Missing release}
+    command: ["node", "registry.mjs"]
+    networks: [packages, outbound]
+    read_only: true
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 48
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  checker:
+    <<: *runtime
+    image: atoms-lite-prod-checker:${RELEASE:?Missing release}
+    command: ["node", "TOOLS/checker.mjs"]
+    networks: [validation]
+    user: "1000:1000"
+    init: true
+    mem_limit: 768m
+    cpus: 1.5
+    pids_limit: 200
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8100/').then(r=>process.exit(r.status===404?0:1))"]
+      interval: 15s
+      start_interval: 2s
+      start_period: 10s
+      timeout: 5s
+
+  api:
+    <<: *runtime
+    image: atoms-lite-prod-api:${RELEASE:?Missing release}
+    depends_on:
+      db: {condition: service_healthy}
+      builder: {condition: service_started}
+      checker: {condition: service_healthy}
+    networks: [edge, data, validation, builds]
+    ports:
+      - "127.0.0.1:18762:8000"
+    environment:
+      PGHOST: db
+      PGUSER: atoms
+      PGDATABASE: atoms
+      PGPASSWORD: ${ATOMS_DB_PASSWORD:?Missing database password}
+      FORWARDED_ALLOW_IPS: ${EDGE_GATEWAY:?Missing Docker gateway}
+      ATOMS_SECURE_COOKIE: "1"
+      ATOMS_LOGIN_USERNAME: ${ATOMS_LOGIN_USERNAME:?Missing login}
+      ATOMS_LOGIN_PASSWORD: ${ATOMS_LOGIN_PASSWORD:?Missing password}
+      ATOMS_API_KEY: ${ATOMS_API_KEY:-}
+      ATOMS_BASE_URL: ${ATOMS_BASE_URL:-}
+      ATOMS_MODEL: ${ATOMS_MODEL:-}
+    mem_limit: 384m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 15s
+      start_interval: 2s
+      start_period: 15s
+      timeout: 5s
+volumes:
+  data:
+networks:
+  edge:
+    external: true
+    name: atoms-lite-edge
+  data:
+    internal: true
+  validation:
+    internal: true
+  builds: {internal: true}
+  packages: {internal: true}
+  outbound: {}
